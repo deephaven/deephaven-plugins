@@ -689,6 +689,28 @@ export function isPivotBuilderIrisGridModel(
   );
 }
 
+/**
+ * Probe whether the CorePlus PivotService can build pivots on this worker. The
+ * modern API creates a service from any server object (here the source table);
+ * older CorePlus servers reject that call. Used to gate the Pivot card so it is
+ * only offered where a pivot can actually be built. Resolves `false` (never
+ * rejects) so callers can gate UI directly; non-CorePlus is always `false`.
+ */
+export async function probePivotServiceAvailable(
+  dh: typeof DhType | typeof CorePlusDhType,
+  table: DhType.Table
+): Promise<boolean> {
+  if (!isCorePlusDh(dh)) {
+    return false;
+  }
+  try {
+    await dh.coreplus.pivot.PivotService.getInstance(table);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 class SupersededError extends Error {
   constructor() {
     super('superseded');
@@ -717,15 +739,19 @@ class SupersededError extends Error {
 export function augmentPivotBuilderModel(
   dh: typeof DhType | typeof CorePlusDhType,
   model: IrisGridModel,
-  getPspWidget: () => Promise<DhType.Widget>
+  // Async availability check used when a schema change makes a hydrated `ui`
+  // pivot again before pivot availability was ever confirmed. Defaults to
+  // `probePivotServiceAvailable` against the source table; injectable so tests
+  // can drive the pending-probe ordering without a real PivotService.
+  probePivotAvailable?: () => Promise<boolean>
 ): PivotBuilderProxyModel {
   // CorePlus is NOT required to install the proxy: rollup and aggregate
   // (totals) are generic iris-grid features that work on any worker (Legacy
   // included) since they operate on the source table. Only the actual pivot
   // path needs CorePlus, so that check is deferred into `applyPivotConfig`'s
   // pivot branch (the single place that builds `PivotService` /
-  // `IrisGridPivotModel`). The Pivot card is independently gated on the PSP
-  // availability probe, so a pivot can't be requested on a worker without it.
+  // `IrisGridPivotModel`). The Pivot card is independently gated on CorePlus
+  // availability, so a pivot can't be requested on a worker without it.
 
   const proxy = model as IrisGridModel & {
     setNextModel: (promise: Promise<IrisGridModel>) => void;
@@ -739,6 +765,8 @@ export function augmentPivotBuilderModel(
   // original flat model so the pivot is always built off the source table
   // regardless of the proxy's current inner model.
   const { table } = proxy.originalModel as unknown as { table: DhType.Table };
+  const probePivot =
+    probePivotAvailable ?? (() => probePivotServiceAvailable(dh, table));
 
   // Sanitize the config's row/column keys and aggregations against the live
   // schema at this single `createPivotTable` choke point — dropping columns
@@ -840,33 +868,22 @@ export function augmentPivotBuilderModel(
     return decision.target;
   };
 
-  // `PivotService.getInstance` returns a NEW service wrapper on every call,
-  // and every service created from the same psp widget multiplexes over that
-  // widget's single bidi message stream. dh-core fans each response out to
-  // ALL services on the stream, so a stale service left over from a previous
-  // config edit receives responses for ids it never issued and logs
-  // "No handler for response: N" via console.error — once per stale service,
-  // so the noise grows with every edit. The service is documented as a
-  // per-worker singleton ("The initial call for a given worker must be either
-  // a PivotTable or a PivotService"), so cache one service per psp widget and
-  // reuse it across edits to keep a single consumer on the stream. The cache
-  // is keyed on widget identity: when the middleware re-resolves the psp
-  // widget (closing the old one and its stream), the next build rebuilds the
-  // service against the new widget.
-  let cachedPspWidget: DhType.Widget | null = null;
+  // `PivotService.getInstance(object)` returns a per-worker-connection singleton
+  // service, deriving the worker from any server object handed to it (here the
+  // source table) and creating the service through the server's pivot command
+  // resolver — no dedicated PivotService widget required. Cache the promise for
+  // this model's lifetime to avoid redundant calls.
   let cachedPivotServicePromise: Promise<CorePlusDhType.coreplus.pivot.PivotService> | null =
     null;
 
   const getPivotService = (
-    corePlusDh: typeof CorePlusDhType,
-    pspWidget: DhType.Widget
+    corePlusDh: typeof CorePlusDhType
   ): Promise<CorePlusDhType.coreplus.pivot.PivotService> => {
-    if (cachedPivotServicePromise != null && cachedPspWidget === pspWidget) {
+    if (cachedPivotServicePromise != null) {
       return cachedPivotServicePromise;
     }
-    cachedPspWidget = pspWidget;
     cachedPivotServicePromise =
-      corePlusDh.coreplus.pivot.PivotService.getInstance(pspWidget);
+      corePlusDh.coreplus.pivot.PivotService.getInstance(table);
     return cachedPivotServicePromise;
   };
 
@@ -931,24 +948,22 @@ export function augmentPivotBuilderModel(
     const promise = (async (): Promise<IrisGridModel> => {
       log.info('Creating pivot with config:', config);
       // Pivot creation is the only CorePlus-gated path. The Pivot card is
-      // disabled unless the PSP availability probe reports `ready`, so this
-      // should never run on a non-CorePlus (e.g. Legacy) worker — but guard
-      // anyway so a stray pivot request fails loudly instead of casting a
-      // non-CorePlus `dh` and dereferencing `coreplus` undefined.
+      // disabled unless CorePlus is available, so this should never run on a
+      // non-CorePlus (e.g. Legacy) worker — but guard anyway so a stray pivot
+      // request fails loudly instead of casting a non-CorePlus `dh` and
+      // dereferencing `coreplus` undefined.
       if (!isCorePlusDh(dh)) {
         throw new Error(
           'PivotService not available: CorePlus is required to create a pivot'
         );
       }
       const corePlusDh = dh;
-      const pspWidget = await getPspWidget();
-      if (token !== pivotToken) throw new SupersededError();
-      const pivotService = await getPivotService(corePlusDh, pspWidget);
+      const pivotService = await getPivotService(corePlusDh);
       if (token !== pivotToken) throw new SupersededError();
       let pivotTable: CorePlusDhType.coreplus.pivot.PivotTable;
       try {
         pivotTable = await pivotService.createPivotTable({
-          source: table as unknown as CorePlusDhType.Table,
+          source: table,
           rowKeys: sanitized.rowKeys,
           columnKeys: sanitized.columnKeys,
           aggregations: sanitized.aggregations,
@@ -1131,9 +1146,10 @@ export function augmentPivotBuilderModel(
   const snapshotSourceSchema = (): { name: string; type: string }[] =>
     table.columns.map(({ name, type }) => ({ name, type }));
   let appliedSchema = snapshotSourceSchema();
-  // Hydration only probes PivotService when the saved `ui` pivots against the
-  // load-time schema, so `lastKnownPivotAvailable` can be an unprobed `false`.
-  // A restored column that makes the `ui` pivot again needs a real probe first.
+  // `lastKnownPivotAvailable` defaults to `false` and is only set by an
+  // explicit apply (hydration with a persisted config, or the sidebar), so a
+  // model that loaded without one has never probed. A restored column that
+  // makes the `ui` pivot again needs a real probe first.
   const needsPivotProbe = (intent: PivotBuilderConfig): boolean =>
     !lastKnownPivotAvailable &&
     intent.ui != null &&
@@ -1146,9 +1162,9 @@ export function augmentPivotBuilderModel(
   let schemaReapplyToken = 0;
   const probeAndReapply = async (intent: PivotBuilderConfig): Promise<void> => {
     const token = schemaReapplyToken;
-    let pivotAvailable = true;
+    let pivotAvailable = false;
     try {
-      await getPspWidget();
+      pivotAvailable = await probePivot();
     } catch {
       // Still re-apply so rollup/totals re-sanitize against the new schema
       pivotAvailable = false;
