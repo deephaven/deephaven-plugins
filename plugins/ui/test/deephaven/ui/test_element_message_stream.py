@@ -270,6 +270,63 @@ class ElementMessageStreamRestoreTestCase(BaseTestCase):
         self.assertEqual(restored._context.export_state()["state"], {0: "Asia"})
 
 
+class ElementMessageStreamResponseOrderTestCase(BaseTestCase):
+    def _call_and_process(self, stream: Any, callable_id: str) -> None:
+        from deephaven.ui.object_types.ElementMessageStream import (
+            ElementMessageStream,
+        )
+
+        request = {
+            "jsonrpc": "2.0",
+            "method": "callCallable",
+            "params": [callable_id, []],
+            "id": 1,
+        }
+        with patch.object(ElementMessageStream, "_queue_render"):
+            stream.on_data(json.dumps(request).encode(), [])
+        stream._process_callable_queue()
+
+    def _make_rendered_stream(self, element: Any):
+        from deephaven.ui.object_types.ElementMessageStream import (
+            ElementMessageStream,
+        )
+
+        connection = Mock()
+        stream = ElementMessageStream(element, connection)
+        stream._render()
+        connection.on_data.reset_mock()
+        return stream, connection
+
+    def test_response_is_sent_after_the_render_it_triggers(self):
+        import deephaven.ui as ui
+
+        @ui.component
+        def counter():
+            count, set_count = ui.use_state(0)
+            return ui.button(str(count), on_press=lambda: set_count(count + 1))
+
+        stream, connection = self._make_rendered_stream(counter())
+        self._call_and_process(stream, next(iter(stream._callable_dict)))
+
+        messages = _sent_messages(connection)
+        self.assertEqual(messages[0]["method"], "documentPatched")
+        self.assertEqual(messages[1]["id"], 1)
+        self.assertEqual(len(messages), 2)
+
+    def test_response_is_sent_without_a_render(self):
+        import deephaven.ui as ui
+
+        @ui.component
+        def static_button():
+            return ui.button("press", on_press=lambda: None)
+
+        stream, connection = self._make_rendered_stream(static_button())
+        self._call_and_process(stream, next(iter(stream._callable_dict)))
+
+        messages = _sent_messages(connection)
+        self.assertEqual([m.get("id") for m in messages], [1])
+
+
 class ElementMessageStreamCallableRegistryTestCase(BaseTestCase):
     def setUp(self) -> None:
         import deephaven.ui as ui
@@ -493,6 +550,7 @@ class ElementMessageStreamReferencesOnDataTestCase(BaseTestCase):
         }
         self.connection.on_data.reset_mock()
         self.stream.on_data(json.dumps(request).encode(), references)
+        self.stream._send_pending_responses()
         return _sent_messages(self.connection)[0]
 
     def test_callable_receives_the_referenced_objects(self):

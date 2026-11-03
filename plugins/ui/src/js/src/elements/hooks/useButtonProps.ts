@@ -1,8 +1,12 @@
+import classNames from 'classnames';
 import { usePressEventCallback } from './usePressEventCallback';
 import { useFocusEventCallback } from './useFocusEventCallback';
 import { useKeyboardEventCallback } from './useKeyboardEventCallback';
+import { usePendingCallbacks } from './usePendingCallbacks';
 import { type SerializedButtonEventProps } from '../model/SerializedPropTypes';
 import { wrapTextChildren } from '../utils';
+
+export const CALLBACK_PENDING_CLASS_NAME = 'ui-callback-pending';
 
 // returns SpectrumButtonProps
 export function useButtonProps<T>(props: SerializedButtonEventProps<T>): T {
@@ -18,15 +22,18 @@ export function useButtonProps<T>(props: SerializedButtonEventProps<T>): T {
     children,
     ...otherProps
   } = props;
+  const { UNSAFE_className } = otherProps as { UNSAFE_className?: string };
 
-  const onPress = usePressEventCallback(propOnPress);
-  const onPressStart = usePressEventCallback(propsOnPressStart);
-  const onPressEnd = usePressEventCallback(propsOnPressEnd);
-  const onPressUp = usePressEventCallback(propsOnPressUp);
-  const onFocus = useFocusEventCallback(propOnFocus);
-  const onBlur = useFocusEventCallback(propOnBlur);
-  const onKeyDown = useKeyboardEventCallback(propOnKeyDown);
-  const onKeyUp = useKeyboardEventCallback(propOnKeyUp);
+  const { isPending, trackCallback } = usePendingCallbacks();
+
+  const onPress = usePressEventCallback(trackCallback(propOnPress));
+  const onPressStart = usePressEventCallback(trackCallback(propsOnPressStart));
+  const onPressEnd = usePressEventCallback(trackCallback(propsOnPressEnd));
+  const onPressUp = usePressEventCallback(trackCallback(propsOnPressUp));
+  const onFocus = useFocusEventCallback(trackCallback(propOnFocus));
+  const onBlur = useFocusEventCallback(trackCallback(propOnBlur));
+  const onKeyDown = useKeyboardEventCallback(trackCallback(propOnKeyDown));
+  const onKeyUp = useKeyboardEventCallback(trackCallback(propOnKeyUp));
 
   return {
     onPress,
@@ -39,6 +46,9 @@ export function useButtonProps<T>(props: SerializedButtonEventProps<T>): T {
     onKeyUp,
     children: wrapTextChildren(children),
     ...otherProps,
+    UNSAFE_className: classNames(UNSAFE_className, {
+      [CALLBACK_PENDING_CLASS_NAME]: isPending,
+    }),
   } as T;
 }
 

@@ -117,6 +117,12 @@ class ElementMessageStream(MessageStream, RootRenderContextProtocol):
     Callables and render functions to be called on the next render loop.
     """
 
+    _pending_responses: list[str]
+    """
+    JSON-RPC responses waiting to be sent after the render triggered by their requests.
+    Lets the client know the document is up to date when a request resolves.
+    """
+
     _callable_dict: dict[str, Callable]
     """
     Dict of callable IDs to callables.
@@ -200,6 +206,7 @@ class ElementMessageStream(MessageStream, RootRenderContextProtocol):
         self._renderer = Renderer(self._context)
         self._update_queue = Queue()
         self._callable_queue = Queue()
+        self._pending_responses = []
         self._callable_dict = {}
         self._temp_callable_dict = {}
         self._next_temp_callable_id = 0
@@ -293,6 +300,9 @@ class ElementMessageStream(MessageStream, RootRenderContextProtocol):
 
                 if self._is_dirty and not self._is_closed:
                     self._render()
+
+                if not self._is_closed:
+                    self._send_pending_responses()
         except Exception as e:
             # Something catastrophic happened, such as the connection failing. Log it and close the connection
             # We're just being safe to make sure there is an error logged if something unexpected does occur,
@@ -449,10 +459,19 @@ class ElementMessageStream(MessageStream, RootRenderContextProtocol):
 
             response_payload = response.json
             logger.debug("Response: %s, %s", type(response_payload), response_payload)
-            self._connection.on_data(response_payload.encode(), [])
+            self._pending_responses.append(response_payload)
 
         # Queue up handling of all incoming messages from the client onto the render thread
         self.on_queue_render(handle_message)
+
+    def _send_pending_responses(self) -> None:
+        """
+        Send the JSON-RPC responses held back until the render triggered by their requests was sent.
+        """
+        responses = self._pending_responses
+        self._pending_responses = []
+        for response_payload in responses:
+            self._connection.on_data(response_payload.encode(), [])
 
     def _get_next_message_id(self) -> int:
         """
