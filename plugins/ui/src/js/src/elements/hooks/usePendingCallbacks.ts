@@ -1,7 +1,12 @@
 import { useCallback, useState } from 'react';
+import classNames from 'classnames';
 import Log from '@deephaven/log';
 
 const log = Log.module('@deephaven/js-plugin-ui/usePendingCallbacks');
+
+export const CALLBACK_PENDING_CLASS_NAME = 'ui-callback-pending';
+
+export const CALLBACK_PENDING_FIELD_CLASS_NAME = 'ui-callback-pending-field';
 
 type AnyCallback = (...args: never[]) => unknown;
 
@@ -50,6 +55,34 @@ export function usePendingCallbacks(): {
   );
 
   return { isPending: pendingCount > 0, trackCallback };
+}
+
+/**
+ * Track the server callbacks passed in as props, and add a class name to show a pending state while any are running.
+ * @param props Props from the server. Every function prop is a server callback.
+ * @param isField Whether the element is a field, so the pending state is shown around the input instead of the label
+ * @returns The props with callbacks wrapped and `UNSAFE_className` updated
+ */
+export function usePendingProps<P extends object>(
+  props: P,
+  isField = false
+): P {
+  const { isPending, trackCallback } = usePendingCallbacks();
+  const { UNSAFE_className } = props as { UNSAFE_className?: string };
+
+  const trackedProps: Record<string, unknown> = {};
+  Object.entries(props).forEach(([key, value]) => {
+    trackedProps[key] =
+      typeof value === 'function'
+        ? trackCallback(value as (...args: unknown[]) => unknown)
+        : value;
+  });
+  trackedProps.UNSAFE_className = classNames(UNSAFE_className, {
+    [CALLBACK_PENDING_CLASS_NAME]: isPending,
+    [CALLBACK_PENDING_FIELD_CLASS_NAME]: isPending && isField,
+  });
+
+  return trackedProps as P;
 }
 
 export default usePendingCallbacks;

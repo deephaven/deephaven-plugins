@@ -1,5 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
-import usePendingCallbacks from './usePendingCallbacks';
+import usePendingCallbacks, {
+  CALLBACK_PENDING_CLASS_NAME,
+  CALLBACK_PENDING_FIELD_CLASS_NAME,
+  usePendingProps,
+} from './usePendingCallbacks';
 
 describe('usePendingCallbacks', () => {
   it('returns undefined for an undefined callback', () => {
@@ -59,5 +63,57 @@ describe('usePendingCallbacks', () => {
       await expect(promiseB).rejects.toThrow('test');
     });
     expect(result.current.isPending).toBe(false);
+  });
+});
+
+describe('usePendingProps', () => {
+  it('adds the pending class names while a callback prop is pending', async () => {
+    let resolve: () => void = () => undefined;
+    const onChange = jest.fn<Promise<void>, [string]>(
+      () =>
+        new Promise<void>(r => {
+          resolve = r;
+        })
+    );
+    const { result } = renderHook(() =>
+      usePendingProps(
+        { label: 'Label', onChange, UNSAFE_className: 'custom' },
+        true
+      )
+    );
+    expect(result.current.label).toBe('Label');
+    expect(result.current.UNSAFE_className).toBe('custom');
+
+    act(() => {
+      result.current.onChange('value');
+    });
+    expect(onChange).toHaveBeenCalledWith('value');
+    expect(result.current.UNSAFE_className).toBe(
+      `custom ${CALLBACK_PENDING_CLASS_NAME} ${CALLBACK_PENDING_FIELD_CLASS_NAME}`
+    );
+
+    await act(async () => {
+      resolve();
+    });
+    expect(result.current.UNSAFE_className).toBe('custom');
+  });
+
+  it('only adds the field class name for fields', () => {
+    const onPress = jest.fn(
+      () =>
+        new Promise<void>(() => {
+          // Never resolves
+        })
+    );
+    const { result } = renderHook(() =>
+      usePendingProps<{ onPress: typeof onPress; UNSAFE_className?: string }>({
+        onPress,
+      })
+    );
+
+    act(() => {
+      result.current.onPress();
+    });
+    expect(result.current.UNSAFE_className).toBe(CALLBACK_PENDING_CLASS_NAME);
   });
 });

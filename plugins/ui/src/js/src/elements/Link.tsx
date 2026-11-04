@@ -8,6 +8,7 @@ import { useNavigateContext } from '../events/NavigateContext';
 import { usePressEventCallback } from './hooks/usePressEventCallback';
 import { useFocusEventCallback } from './hooks/useFocusEventCallback';
 import { useKeyboardEventCallback } from './hooks/useKeyboardEventCallback';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 import { type SerializedButtonEventProps } from './model/SerializedPropTypes';
 
 type LinkProps = SerializedButtonEventProps<SpectrumLinkProps> & {
@@ -27,7 +28,7 @@ export function Link(props: LinkProps): JSX.Element {
     onKeyDown: propOnKeyDown,
     onKeyUp: propOnKeyUp,
     ...otherProps
-  } = props;
+  } = usePendingProps(props);
 
   const navigateContext = useNavigateContext();
   const onPressStart = usePressEventCallback(propOnPressStart);

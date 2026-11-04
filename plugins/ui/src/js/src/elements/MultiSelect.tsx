@@ -11,6 +11,7 @@ import {
 } from './hooks/useMultiSelectProps';
 import ObjectView from './ObjectView';
 import { useObjectViewObject } from './hooks/useObjectViewObject';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 import UriObjectView from './UriObjectView';
 import { getErrorShortMessage } from '../widget/WidgetErrorUtils';
 
@@ -18,7 +19,9 @@ export function MultiSelect(
   props: SerializedMultiSelectProps
 ): JSX.Element | null {
   const settings = useSelector(getSettings<RootState>);
-  const { children, ...multiSelectProps } = useMultiSelectProps(props);
+  const { children, ...multiSelectProps } = useMultiSelectProps(
+    usePendingProps(props, true)
+  );
 
   const isObjectView =
     isElementOfType(children, ObjectView) ||

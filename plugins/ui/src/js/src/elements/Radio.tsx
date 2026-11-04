@@ -8,20 +8,22 @@ import {
 } from './model/SerializedPropTypes';
 import { useFocusEventCallback } from './hooks/useFocusEventCallback';
 import { useKeyboardEventCallback } from './hooks/useKeyboardEventCallback';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 
 export type SerializedRadioProps = SerializedFocusEventProps<
   SerializedKeyboardEventProps<DHRadioProps>
 >;
 
-export function Radio({
-  onFocus: serializedOnFocus,
-  onBlur: serializedOnBlur,
-  onKeyDown: serializedOnKeyDown,
-  onKeyUp: serializedOnKeyUp,
-  value: valueProp,
-  children,
-  ...props
-}: SerializedRadioProps): JSX.Element {
+export function Radio(serializedProps: SerializedRadioProps): JSX.Element {
+  const {
+    onFocus: serializedOnFocus,
+    onBlur: serializedOnBlur,
+    onKeyDown: serializedOnKeyDown,
+    onKeyUp: serializedOnKeyUp,
+    value: valueProp,
+    children,
+    ...props
+  } = usePendingProps(serializedProps);
   const onFocus = useFocusEventCallback(serializedOnFocus);
   const onBlur = useFocusEventCallback(serializedOnBlur);
   const onKeyDown = useKeyboardEventCallback(serializedOnKeyDown);

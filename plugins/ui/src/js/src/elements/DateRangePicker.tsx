@@ -17,6 +17,7 @@ import {
   type SerializedDateRangePickerProps,
   useDateRangePickerProps,
 } from './hooks/useDateRangePickerProps';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 import { isStringInstant } from './utils/DateTimeUtils';
 
 const EMPTY_FUNCTION = () => undefined;
@@ -46,7 +47,7 @@ export function DateRangePicker(
     value: propValue,
     onChange: propOnChange = EMPTY_FUNCTION,
     ...otherProps
-  } = useDateRangePickerProps(props, timeZone);
+  } = useDateRangePickerProps(usePendingProps(props, true), timeZone);
 
   const [value, onChange] = useDebouncedOnChange<RangeValue<DateValue> | null>(
     propValue ?? defaultValue,

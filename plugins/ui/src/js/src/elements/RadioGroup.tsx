@@ -5,6 +5,7 @@ import {
 } from '@deephaven/components';
 import { type SerializedFocusEventProps } from './model/SerializedPropTypes';
 import { useFocusEventCallback } from './hooks/useFocusEventCallback';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 
 export type SerializedRadioGroupProps = Omit<
   SerializedFocusEventProps<DHRadioGroupProps>,
@@ -13,12 +14,15 @@ export type SerializedRadioGroupProps = Omit<
   orientation?: Orientation | Uppercase<Orientation>;
 };
 
-export function RadioGroup({
-  onFocus: serializedOnFocus,
-  onBlur: serializedOnBlur,
-  orientation: orientationMaybeUppercase,
-  ...props
-}: SerializedRadioGroupProps): JSX.Element {
+export function RadioGroup(
+  serializedProps: SerializedRadioGroupProps
+): JSX.Element {
+  const {
+    onFocus: serializedOnFocus,
+    onBlur: serializedOnBlur,
+    orientation: orientationMaybeUppercase,
+    ...props
+  } = usePendingProps(serializedProps, true);
   const onFocus = useFocusEventCallback(serializedOnFocus);
   const onBlur = useFocusEventCallback(serializedOnBlur);
   const orientationLc = orientationMaybeUppercase?.toLowerCase() as

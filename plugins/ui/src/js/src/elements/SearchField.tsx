@@ -9,6 +9,7 @@ import {
   useKeyboardEventCallback,
 } from './hooks';
 import useDebouncedOnChange from './hooks/useDebouncedOnChange';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 import { type SerializedTextInputEventProps } from './model';
 
 export function SearchField(
@@ -29,7 +30,7 @@ export function SearchField(
     onKeyUp: propOnKeyUp,
     onChange: propOnChange,
     ...otherProps
-  } = props;
+  } = usePendingProps(props, true);
 
   const onSubmit = useConditionalCallback(
     propOnSubmit != null,

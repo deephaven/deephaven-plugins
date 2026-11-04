@@ -129,35 +129,61 @@
   inherits: false;
 }
 
+@mixin callback-pending-ring {
+  content: '';
+  position: absolute;
+  // Above positioned children, like the field buttons in pickers
+  z-index: 1;
+  padding: var(--ring-width);
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--ui-callback-pending-angle),
+    transparent 0 60%,
+    var(--dh-color-accent-1100) 85%,
+    transparent 100%
+  );
+  // Only show the gradient in the border area
+  mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  mask-clip: content-box, border-box;
+  mask-composite: exclude;
+  opacity: 0;
+  // Delayed so fast callbacks don't flash
+  animation:
+    ui-callback-pending-spin 1.2s linear 150ms infinite,
+    ui-callback-pending-show 0s 150ms forwards;
+}
+
 // Highlight travels around the border while awaiting a server callback.
-// Uses ::before since Spectrum buttons use ::after for the focus ring.
+// Uses ::before since Spectrum uses ::after for the focus ring.
 .ui-callback-pending {
   cursor: progress;
 
-  &::before {
-    --ring-width: var(--spectrum-button-border-width, 2px);
+  // Buttons and links draw the ring over their own border
+  &:not(.ui-callback-pending-field) {
+    position: relative;
 
-    content: '';
-    position: absolute;
-    inset: calc(-1 * var(--ring-width));
-    padding: var(--ring-width);
-    border-radius: inherit;
-    pointer-events: none;
-    background: conic-gradient(
-      from var(--ui-callback-pending-angle),
-      transparent 0 60%,
-      var(--dh-color-accent-1100) 85%,
-      transparent 100%
-    );
-    // Only show the gradient in the border area
-    mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
-    mask-clip: content-box, border-box;
-    mask-composite: exclude;
-    opacity: 0;
-    // Delayed so fast callbacks don't flash
-    animation:
-      ui-callback-pending-spin 1.2s linear 150ms infinite,
-      ui-callback-pending-show 0s 150ms forwards;
+    &::before {
+      --ring-width: var(--spectrum-button-border-width, 2px);
+
+      @include callback-pending-ring;
+
+      inset: calc(-1 * var(--ring-width));
+      border-radius: inherit;
+    }
+  }
+
+  // Fields draw it around the input rather than the label
+  &.ui-callback-pending-field > [class*='spectrum-Field-field'] {
+    position: relative;
+
+    &::before {
+      --ring-width: var(--spectrum-alias-border-size-thin);
+
+      @include callback-pending-ring;
+
+      inset: 0;
+      border-radius: var(--spectrum-alias-border-radius-regular);
+    }
   }
 }
 
