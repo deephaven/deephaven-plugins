@@ -12,6 +12,7 @@ import {
 import ObjectView from './ObjectView';
 import { useObjectViewObject } from './hooks/useObjectViewObject';
 import { usePendingProps } from './hooks/usePendingCallbacks';
+import { useOptimisticValue } from './hooks/useOptimisticValue';
 import UriObjectView from './UriObjectView';
 import { getErrorShortMessage } from '../widget/WidgetErrorUtils';
 
@@ -19,9 +20,30 @@ export function MultiSelect(
   props: SerializedMultiSelectProps
 ): JSX.Element | null {
   const settings = useSelector(getSettings<RootState>);
-  const { children, ...multiSelectProps } = useMultiSelectProps(
-    usePendingProps(props, true)
+  const {
+    children,
+    selectedKeys: propSelectedKeys,
+    onChange: propOnChange,
+    onSelectionChange: propOnSelectionChange,
+    inputValue: propInputValue,
+    onInputChange: propOnInputChange,
+    ...otherMultiSelectProps
+  } = useMultiSelectProps(usePendingProps(props, true));
+  const [selectedKeys, onChange] = useOptimisticValue(
+    propSelectedKeys,
+    propOnChange ?? propOnSelectionChange
   );
+  const [inputValue, onInputChange] = useOptimisticValue(
+    propInputValue,
+    propOnInputChange
+  );
+  const multiSelectProps = {
+    ...otherMultiSelectProps,
+    selectedKeys,
+    onChange,
+    inputValue,
+    onInputChange,
+  };
 
   const isObjectView =
     isElementOfType(children, ObjectView) ||

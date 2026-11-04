@@ -63,9 +63,9 @@ export function useSelectionEventCallback(
   callback?: SerializedSelectionEventCallback
 ): (selection: ItemSelection) => void {
   return useCallback(
-    (selection: ItemSelection) => {
-      callback?.(serializeSelectionEvent(selection));
-    },
+    // Return the result so callers can wait for the server to handle the change
+    (selection: ItemSelection) =>
+      callback?.(serializeSelectionEvent(selection)),
     [callback]
   );
 }
