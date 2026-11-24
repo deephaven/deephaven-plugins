@@ -327,6 +327,98 @@ class IrisGridPivotMetricCalculator extends IrisGridMetricCalculator {
   }
 
   /**
+   * Include the columnBy sources (negative indexes) so IrisGrid renders
+   * advanced filter buttons and menus for them.
+   * @param state The current IrisGridMetricState
+   * @param metrics The grid metrics
+   * @returns The column indexes to render advanced filter UI for
+   */
+  getAdvancedFilterColumns(
+    state: IrisGridPivotMetricState,
+    metrics: PivotGridMetrics
+  ): readonly VisibleIndex[] {
+    const { model } = state;
+    const baseColumns = super.getAdvancedFilterColumns(state, metrics);
+    if (!isIrisGridPivotModel(model)) {
+      return baseColumns;
+    }
+    const sourceIndexes = getKeyColumnGroups(model).map(group => -group.depth);
+    return [...sourceIndexes, ...baseColumns];
+  }
+
+  /**
+   * Anchor the advanced filter menu for columnBy sources to the right edge of
+   * the source filter box when the filter bar is shown, otherwise to the
+   * key column group header.
+   * @param index The visible index of the column
+   * @param state The current IrisGridMetricState
+   * @param metrics The grid metrics
+   * @returns Coordinates for the menu anchor, or null if the menu should not be rendered
+   */
+  getAdvancedFilterMenuCoordinates(
+    index: VisibleIndex,
+    state: IrisGridPivotMetricState,
+    metrics: PivotGridMetrics
+  ): { x: number; y: number; width: number; height: number } | null {
+    if (index >= 0) {
+      return super.getAdvancedFilterMenuCoordinates(index, state, metrics);
+    }
+
+    const { model, isFilterBarShown, theme } = state;
+    if (!isIrisGridPivotModel(model)) {
+      return null;
+    }
+
+    if (isFilterBarShown) {
+      const filterCoords = this.getFilterInputCoordinates(
+        index,
+        state,
+        metrics
+      );
+      if (filterCoords == null) {
+        return null;
+      }
+      const { x, y, width, height } = filterCoords;
+      return {
+        x:
+          x +
+          width -
+          IrisGridMetricCalculator.ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
+        y,
+        width: IrisGridMetricCalculator.ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
+        height,
+      };
+    }
+
+    const depth = -index;
+    const keyColumnGroup = model.getColumnHeaderGroup(0, depth);
+    if (
+      !isPivotColumnHeaderGroup(keyColumnGroup) ||
+      !keyColumnGroup.isKeyColumnGroup
+    ) {
+      return null;
+    }
+
+    const groupCoords = getColumnHeaderCoordinates(
+      { metrics, theme, model } as IrisGridPivotRenderState,
+      keyColumnGroup
+    );
+    if (groupCoords == null) {
+      return null;
+    }
+
+    // Header rows are stacked from the top of the canvas regardless of the filter bar state
+    const { columnHeaderHeight, columnHeaderMaxDepth } = metrics;
+    const { x1, x2 } = groupCoords;
+    return {
+      x: x1,
+      y: (columnHeaderMaxDepth - 1 - depth) * columnHeaderHeight,
+      width: x2 - x1,
+      height: columnHeaderHeight,
+    };
+  }
+
+  /**
    * Calculate the new left index to bring the given column into view.
    * @param column The column that should be scrolled into view
    * @param state The current IrisGridMetricState
