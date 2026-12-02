@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## ui-v0.44.2 - 2026-12-02
+
+#### Bug Fixes
+
+- DH-24341: Convert `Long`s and `Instant`s for Python table callbacks and keyed selections ([#1455](https://github.com/deephaven/deephaven-plugins/pull/1455)) - (617639c) - Pei Lin He
+
+- - -
+
+
 ## ui-v0.44.1 - 2026-11-25
 
 #### Bug Fixes
