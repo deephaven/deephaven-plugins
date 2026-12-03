@@ -19,10 +19,12 @@ import {
 } from '@deephaven/iris-grid';
 import type { dh as DhType } from '@deephaven/jsapi-types';
 import { type ColumnName } from '@deephaven/jsapi-utils';
+import Log from '@deephaven/log';
 import { ensureArray } from '@deephaven/utils';
 import {
   asRangedSelection,
   getRowDataMap,
+  serializeCellValue,
   type RowDataMap,
   type UITableProps,
 } from './UITableUtils';
@@ -30,11 +32,14 @@ import { getIcon } from '../utils/IconElementUtils';
 import { ELEMENT_PREFIX, type ElementPrefix } from '../model/ElementConstants';
 import { byReference, type ByReference } from '../../widget/ReferenceUtils';
 
+const log = Log.module('@deephaven/js-plugin-ui/UITableContextMenuHandler');
+
 type ModelTable = DhType.Table | DhType.TreeTable;
 
 interface UIContextItemParams {
   value: unknown;
   text: string | null;
+  type: string;
   column_name: string;
   is_column_header: boolean;
   is_row_header: boolean;
@@ -68,7 +73,7 @@ interface UIContextItemParams {
 }
 
 type UIContextItem = Omit<ContextAction, 'action' | 'actions' | 'icon'> & {
-  action?: (params: UIContextItemParams) => void;
+  action?: (params: UIContextItemParams) => void | Promise<unknown>;
   actions?: ResolvableUIContextItem[];
   icon?: string;
 };
@@ -102,19 +107,26 @@ function wrapUIContextItem(
         ? getIcon(`${ELEMENT_PREFIX.icon}${item.icon}` as ElementPrefix['icon'])
         : undefined,
     action: item.action
-      ? () => {
-          item.action?.({
-            value: data.value,
-            text: data.valueText,
-            column_name: data.column.name,
-            is_column_header: data.rowIndex == null,
-            is_row_header: data.columnIndex == null,
-            always_fetch_columns: alwaysFetchColumns,
-            selected_ranges: selectedRanges,
-            selected_keys: selectedKeys,
-            _visible_columns: visibleColumns,
-            ...getTableParam(table),
-          });
+      ? async () => {
+          try {
+            await item.action?.({
+              value: serializeCellValue(data.value),
+              text: data.valueText,
+              type: data.column.type,
+              column_name: data.column.name,
+              is_column_header: data.rowIndex == null,
+              is_row_header: data.columnIndex == null,
+              always_fetch_columns: alwaysFetchColumns,
+              selected_ranges: selectedRanges,
+              selected_keys: selectedKeys,
+              _visible_columns: visibleColumns,
+              ...getTableParam(table),
+            });
+          } catch (e) {
+            // A server error carries the Python exception's message in `data`.
+            const { data: errorData } = e as { data?: { message?: unknown } };
+            log.error('Context menu action failed:', errorData?.message ?? e);
+          }
         }
       : undefined,
     actions: item.actions
@@ -189,8 +201,9 @@ export function wrapContextActions(
       return async () =>
         wrapUIContextItems(
           (await item({
-            value: data.value,
+            value: serializeCellValue(data.value),
             text: data.valueText,
+            type: data.column.type,
             column_name: data.column.name,
             is_column_header: data.rowIndex == null,
             is_row_header: data.columnIndex == null,
@@ -294,9 +307,9 @@ export function getSelectedKeys(
     key_columns: isKeyedGridModel(model)
       ? model.selectionKeyColumnIndices.map(i => model.columns[i].name)
       : [],
-    key_values: Array.from(selectedKeyValues.values()).map(values => [
-      ...values,
-    ]),
+    key_values: Array.from(selectedKeyValues.values()).map(values =>
+      values.map(serializeCellValue)
+    ),
     inverted: selection.invertedSelection,
   };
 }

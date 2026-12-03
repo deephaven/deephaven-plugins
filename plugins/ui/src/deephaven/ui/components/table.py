@@ -1,7 +1,8 @@
 from __future__ import annotations
 from collections import UserDict
 from dataclasses import dataclass, field
-from typing import Literal, Any, NoReturn, Union
+from functools import cached_property
+from typing import Literal, Any, Callable, Mapping, NoReturn, Union
 import logging
 from deephaven.table import Table, RollupTable, TreeTable
 from ..elements import Element, resolve
@@ -19,7 +20,7 @@ from ..types import (
     SelectionChangeCallback,
     TableLike,
 )
-from .._internal import dict_to_react_props, validate_key
+from .._internal import dict_to_react_props, validate_key, wrap_callable
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,10 @@ class TableSort:
     is_abs: bool = False
 
 
-TableSortLike = Union[ColumnName, TableSort]
+TableSortMapping = Mapping[str, Any]
+TableSortLike = Union[ColumnName, TableSort, TableSortMapping]
+QuickFiltersChangeCallback = Callable[[dict[ColumnName, QuickFilterExpression]], None]
+SortsChangeCallback = Callable[[list[TableSortMapping]], None]
 
 
 @dataclass
@@ -307,6 +311,93 @@ def _resolve_selection(
     return _snapshot_selection(combined)
 
 
+_INT_STRING_TYPES = frozenset({"long", "java.lang.Long", "java.time.Instant"})
+"""Column types whose values the client sends as exact decimal strings."""
+
+
+def _convert_client_value(value: Any, type_name: str | None) -> Any:
+    """Convert a column value received from the client to its Python value.
+
+    The client sends ``long`` and ``Instant`` values as exact decimal strings, as a
+    JS number cannot hold every 64-bit value. Instants are epoch nanoseconds.
+
+    Args:
+        value: The value received from the client.
+        type_name: The Java type name of the value's column, as sent by the client
+            in a cell's ``type`` or given by a dtype's ``j_name``.
+
+    Returns:
+        The value converted to an ``int`` for ``long`` and ``Instant`` columns,
+        otherwise the value unchanged.
+    """
+    if isinstance(value, str) and type_name in _INT_STRING_TYPES:
+        return int(value)
+    return value
+
+
+def _convert_cell_data(cell: Any) -> Any:
+    """Convert the ``value`` of a ``CellData`` dict using its ``type``."""
+    if not isinstance(cell, Mapping) or "value" not in cell:
+        return cell
+    return {**cell, "value": _convert_client_value(cell["value"], cell.get("type"))}
+
+
+def _convert_row_data(row: Any) -> Any:
+    """Convert every cell of a ``RowDataMap``."""
+    if not isinstance(row, Mapping):
+        return row
+    return {name: _convert_cell_data(cell) for name, cell in row.items()}
+
+
+def _convert_selection(rows: Any) -> Any:
+    """Convert every row of a selection."""
+    if not isinstance(rows, list):
+        return rows
+    return [_convert_row_data(row) for row in rows]
+
+
+class _ConvertingCallback:
+    """Wraps a ``ui.table`` callback so it receives converted cell values.
+
+    Equal to, and hashed like, any other wrapper of the same callback and converter,
+    so a callback that stays the same across renders keeps the same callable id.
+    The encoder may keep calling an earlier equal wrapper, so every attribute that
+    affects behavior must take part in equality.
+    """
+
+    def __init__(
+        self, callback: Callable[..., Any], convert: Callable[[Any], Any]
+    ) -> None:
+        self.callback = callback
+        self.convert = convert
+
+    @cached_property
+    def _call(self) -> Callable[..., Any]:
+        # The renderer drops unused args by inspecting this wrapper's signature, so
+        # do the same for the wrapped callback (e.g. `lambda: refresh()`). Computed
+        # lazily since a new wrapper is created on every render.
+        return wrap_callable(self.callback)
+
+    def __call__(self, data: Any) -> Any:
+        return self._call(self.convert(data))
+
+    def __eq__(self, other: object) -> bool:
+        return (
+            isinstance(other, _ConvertingCallback)
+            and self.callback == other.callback
+            and self.convert is other.convert
+        )
+
+    def __hash__(self) -> int:
+        return hash((self.callback, self.convert))
+
+
+def _wrap_callback(
+    callback: Callable[..., Any] | None, convert: Callable[[Any], Any]
+) -> _ConvertingCallback | None:
+    return None if callback is None else _ConvertingCallback(callback, convert)
+
+
 def _resolve_keyed_selection(
     selected_keys: dict,
     tbl: Table,
@@ -347,7 +438,10 @@ def _resolve_keyed_selection(
             InputColumn(
                 name=name,
                 data_type=source_types[name],
-                input_data=[row[i] for row in key_values],
+                input_data=[
+                    _convert_client_value(row[i], source_types[name].j_name)
+                    for row in key_values
+                ],
             )
             for i, name in enumerate(key_columns)
             if name in source_types
@@ -409,6 +503,9 @@ def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> _ContextMenuD
     Keyed tables (created with ``with_keys``) send ``selected_keys`` and are matched
     by value; all other tables send ``selected_ranges`` and are matched by position.
 
+    Also converts ``value`` and ``always_fetch_columns`` cell values that the client
+    sends as strings (``long`` and ``Instant`` columns) to ``int``.
+
     Args:
         data: Raw callback params dict received from the JS callable invocation.
         tbl: The Python-side source passed to ``ui.table``, used as a fallback when
@@ -419,6 +516,10 @@ def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> _ContextMenuD
         A copy of *data* with ``selected_rows`` available and internal keys removed.
     """
     data = dict(data)
+    if "value" in data:
+        data["value"] = _convert_client_value(data["value"], data.get("type"))
+    if "always_fetch_columns" in data:
+        data["always_fetch_columns"] = _convert_row_data(data["always_fetch_columns"])
     # Use the model table injected by JS (sorted/filtered) when available.
     model_tbl = data.pop("_table", tbl)
     visible_columns = data.pop("_visible_columns", None)
@@ -536,10 +637,22 @@ def _normalize_table_sorts(
     for sort in sort_list:
         if isinstance(sort, str):
             sort = TableSort(column=sort)
+        elif isinstance(sort, Mapping):
+            try:
+                sort = TableSort(
+                    column=sort["column"],
+                    direction=sort.get("direction", "ASC"),
+                    is_abs=sort.get("is_abs", False),
+                )
+            except KeyError as error:
+                raise ValueError(
+                    "Table sort mappings must include 'column'."
+                ) from error
         elif not isinstance(sort, TableSort):
             raise ValueError(
-                "Table sorts must be a column name, TableSort, or list of column "
-                f"names and TableSort instances. Received {type(sort).__name__}."
+                "Table sorts must be a column name, TableSort, mapping, or list of "
+                "column names, TableSort instances, and mappings. "
+                f"Received {type(sort).__name__}."
             )
 
         direction = sort.direction.upper()
@@ -581,13 +694,39 @@ class table(Element):
             The callback is invoked with the column name.
         on_selection_change: The callback function to run when the selection changes.
             The callback is invoked with the selected rows with data from the columns in `always_fetch_columns`.
+        on_quick_filters_change: The callback function to run when the user changes
+            the quick filters. The callback is invoked with a dictionary of column
+            name to filter value. When `quick_filters` is controlled, use this
+            callback to update `quick_filters` with the user's changes.
+        on_sorts_change: The callback function to run when the user changes the sorts.
+            The callback is invoked with an ordered list of sort mappings containing
+            `column`, `direction`, and `is_abs`. When `sorts` is controlled, use this
+            callback to update `sorts` with the user's changes.
         always_fetch_columns: The columns to always fetch from the server regardless of if they are in the viewport.
             If True, all columns will always be fetched. This may make tables with many columns slow.
-        quick_filters: The quick filters to apply to the table. Dictionary of column name to filter value.
-        sorts: The sorts to apply to the table.
-            These are UI-controlled sorts (similar to reverse) rather than engine-transformed table data.
-            User changes to the sort state are persisted and restored on reload.
-            Accepts a column name, TableSort, or list containing column names and TableSort instances.
+        default_quick_filters: The initial quick filters to apply to the table
+            (uncontrolled). Dictionary of column name to filter value. User changes
+            are retained and persisted when the table is reloaded.
+        quick_filters: The quick filters to apply to the table (controlled).
+            Dictionary of column name to filter value. The table always shows these
+            quick filters; user changes are passed to `on_quick_filters_change` and
+            are only applied if `quick_filters` is updated.
+        default_sorts: The initial sorts to apply to the table (uncontrolled).
+            These are UI-controlled sorts (similar to reverse) rather than
+            engine-transformed table data. Accepts a column name, TableSort, sort
+            mapping (with `column` and optional `direction` and `is_abs` keys), or
+            list containing any of these. Sort mappings match the shape passed to
+            `on_sorts_change`. User changes are retained and persisted when the
+            table is reloaded.
+        sorts: The sorts to apply to the table (controlled). Accepts the same values
+            as `default_sorts`. The table always shows these sorts; user changes are
+            passed to `on_sorts_change` and are only applied if `sorts` is updated.
+        is_quick_filters_read_only: Whether the user is prevented from changing the quick
+            filters. Applied filters are still shown, but the filter bar is not editable
+            and filter actions are disabled. Useful to indicate `quick_filters` is controlled.
+        is_sorts_read_only: Whether the user is prevented from changing the sorts. Applied
+            sorts are still shown, but sorting actions are disabled. Useful to indicate
+            `sorts` is controlled.
         show_quick_filters: Whether to show the quick filter bar by default.
         aggregations: An aggregation or list of aggregations to apply to the table. These will be shown as a floating row at the bottom of the table by default.
         aggregations_position: The position to show the aggregations. One of "top" or "bottom". "bottom" by default.
@@ -671,9 +810,15 @@ class table(Element):
         on_column_press: ColumnPressCallback | None = None,
         on_column_double_press: ColumnPressCallback | None = None,
         on_selection_change: SelectionChangeCallback | None = None,
+        on_quick_filters_change: QuickFiltersChangeCallback | None = None,
+        on_sorts_change: SortsChangeCallback | None = None,
         always_fetch_columns: ColumnName | list[ColumnName] | bool | None = None,
+        default_quick_filters: dict[ColumnName, QuickFilterExpression] | None = None,
         quick_filters: dict[ColumnName, QuickFilterExpression] | None = None,
+        default_sorts: TableSortLike | list[TableSortLike] | None = None,
         sorts: TableSortLike | list[TableSortLike] | None = None,
+        is_quick_filters_read_only: bool = False,
+        is_sorts_read_only: bool = False,
         show_quick_filters: bool = False,
         aggregations: TableAgg | list[TableAgg] | None = None,
         aggregations_position: Literal["top", "bottom"] | None = None,
@@ -741,10 +886,24 @@ class table(Element):
         if format_ is not None:
             _validate_table_format(format_, table)
 
+        if default_sorts is not None:
+            props["default_sorts"] = _normalize_table_sorts(default_sorts)
+
         if sorts is not None:
             props["sorts"] = _normalize_table_sorts(sorts)
 
         props["table"] = resolve(table) if isinstance(table, str) else table
+        props["on_cell_press"] = _wrap_callback(on_cell_press, _convert_cell_data)
+        props["on_cell_double_press"] = _wrap_callback(
+            on_cell_double_press, _convert_cell_data
+        )
+        props["on_row_press"] = _wrap_callback(on_row_press, _convert_row_data)
+        props["on_row_double_press"] = _wrap_callback(
+            on_row_double_press, _convert_row_data
+        )
+        props["on_selection_change"] = _wrap_callback(
+            on_selection_change, _convert_selection
+        )
         props["context_menu"] = _wrap_context_menu(context_menu, props["table"])
         props["context_header_menu"] = _wrap_context_menu(
             context_header_menu, props["table"]
