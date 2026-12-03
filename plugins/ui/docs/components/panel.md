@@ -30,6 +30,21 @@ from deephaven import ui
 my_nested_panel = ui.dashboard([ui.panel("A"), ui.panel("B")])
 ```
 
+## Keys
+
+If your code adds, removes or reorders panels, give each panel a `key` so it keeps its place and state when the dashboard is reopened. See [Keep panels in place with keys](./dashboard.md#keep-panels-in-place-with-keys).
+
+```python
+from deephaven import ui
+
+my_keyed_panels = ui.dashboard(
+    ui.stack(
+        ui.panel("Orders", title="Orders", key="orders"),
+        ui.panel("Trades", title="Trades", key="trades"),
+    )
+)
+```
+
 ## API Reference
 
 ```{eval-rst}
