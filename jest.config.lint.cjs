@@ -10,7 +10,7 @@ module.exports = {
     },
     {
       displayName: 'stylelint',
-      runner: 'jest-runner-stylelint',
+      runner: '<rootDir>/tools/jest-runner-stylelint/index.cjs',
       testMatch: ['<rootDir>/plugins/*/src/js/src/**/*.css'],
       moduleFileExtensions: ['css'],
       testEnvironment: 'node',
