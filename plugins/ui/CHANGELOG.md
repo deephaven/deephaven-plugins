@@ -4,6 +4,70 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## ui-v0.44.2 - 2026-12-02
+
+#### Bug Fixes
+
+- DH-24341: Convert `Long`s and `Instant`s for Python table callbacks and keyed selections ([#1455](https://github.com/deephaven/deephaven-plugins/pull/1455)) - (617639c) - Pei Lin He
+
+- - -
+
+
+## ui-v0.44.1 - 2026-11-25
+
+#### Bug Fixes
+
+- DH-24440: Clean up deephaven.ui component when its connection closes mid-render ([#1456](https://github.com/deephaven/deephaven-plugins/pull/1456)) - (4a6bf22) - mofojed
+
+- - -
+
+
+## ui-v0.44.0 - 2026-11-18
+
+#### Breaking Changes
+
+- DH-22976: ui.table event handlers and read-only for filters/sorts ([#1408](https://github.com/deephaven/deephaven-plugins/pull/1408)) - (c43b75a) - mofojed
+
+#### Features
+
+- DH-22976: ui.table event handlers and read-only for filters/sorts ([#1408](https://github.com/deephaven/deephaven-plugins/pull/1408)) - (c43b75a) - mofojed
+
+- - -
+
+
+## ui-v0.43.2 - 2026-11-04
+
+#### Bug Fixes
+
+- npm audit critical vulnerabilities ([#1446](https://github.com/deephaven/deephaven-plugins/pull/1446)) - (2db9ecc) - mofojed
+- DH-24196: Log correct error to browser when selection exceeds 10k rows ([#1443](https://github.com/deephaven/deephaven-plugins/pull/1443)) - (163e747) - dgodinez-dh
+
+- - -
+
+
+## ui-v0.43.1 - 2026-10-26
+
+#### Bug Fixes
+
+- DH-23952: Release callables from previous renders in deephaven.ui ([#1436](https://github.com/deephaven/deephaven-plugins/pull/1436)) - (cde1e75) - mofojed
+
+- - -
+
+
+## ui-v0.43.0 - 2026-10-19
+
+#### Features
+
+- DH-23085: Add selection data to ui table context menu action ([#1424](https://github.com/deephaven/deephaven-plugins/pull/1424)) - (63356fd) - dgodinez-dh
+
+#### Bug Fixes
+
+- DH-24042: Keep ui.dashboard layout when its widget reloads ([#1435](https://github.com/deephaven/deephaven-plugins/pull/1435)) - (571f7b0) - vbabich
+- DH-23822: Stable panel ids for keyed deephaven.ui panels ([#1426](https://github.com/deephaven/deephaven-plugins/pull/1426)) - (2a73265) - vbabich
+
+- - -
+
+
 ## ui-v0.42.2 - 2026-10-01
 
 #### Bug Fixes

@@ -1,7 +1,10 @@
+from typing import Any
+
 from deephaven import ui
 from deephaven import empty_table, new_table
 from deephaven.column import int_col, string_col
 from deephaven.table import Table
+from deephaven.ui.types import ContextMenuActionParams, RowDataMap
 import deephaven.plot.express as dx
 
 _t = empty_table(100).update(["x = i", "y = sin(i)"])
@@ -234,6 +237,56 @@ t_context_menu_selection = t_context_menu_selection_component(_context_menu_sour
 t_context_menu_keyed_selection = t_context_menu_selection_component(
     _context_menu_source.with_keys("Idx")
 )
+
+# Odd values above 2^53, such as Big in row 1, cannot be represented exactly as
+# a JS number. Keyed on Big so the context menu selection also round-trips long
+# key values. Idx is only a narrow first column for clicks to land on (see
+# _context_menu_source), so it is not described.
+_numeric_source = (
+    empty_table(3)
+    .update(
+        [
+            "Idx = i",
+            f"Big = {2**53 + 2}L + i",
+            "Small = 10000000000L + i",
+            "Inst = epochNanosToInstant(1794306601000000001L + i)",
+        ]
+    )
+    .with_keys("Big")
+)
+
+
+def _describe_values(cells: RowDataMap) -> str:
+    return " ".join(
+        f"{name}={type(cell['value']).__name__}:{cell['value']}"
+        for name, cell in cells.items()
+        if name != "Idx"
+    )
+
+
+@ui.component
+def t_numeric_values_component():
+    row_text, set_row_text = ui.use_state("None")
+    menu_text, set_menu_text = ui.use_state("None")
+
+    def describe_menu(d: ContextMenuActionParams):
+        selected = [row["Big"] for row in d["selected_rows"].iter_dict()]
+        set_menu_text(f"{_describe_values(d['always_fetch_columns'])} {selected}")
+
+    return ui.flex(
+        ui.text(f"Row: {row_text}"),
+        ui.text(f"Menu: {menu_text}"),
+        ui.table(
+            _numeric_source,
+            on_row_press=lambda row: set_row_text(_describe_values(row)),
+            always_fetch_columns=["Big", "Inst"],
+            context_menu={"title": "Describe values", "action": describe_menu},
+        ),
+        direction="column",
+    )
+
+
+t_numeric_values = t_numeric_values_component()
 
 
 t_databar_basic = ui.table(
@@ -482,6 +535,205 @@ t_programmatic_sort_abs_desc = ui.table(
     _programmatic_sort_data,
     sorts=ui.TableSort(column="SepalLength", direction="DESC", is_abs=True),
 )
+
+
+# Small explicit table so `Sym` is the first column, giving the e2e tests a
+# deterministic column position to click, and so no two rows tie on `Size`,
+# which would leave the sorted row order unstable.
+_persist_table = new_table(
+    [
+        string_col("Sym", ["CAT", "DOG", "BEAR", "FISH", "CAT", "DOG", "BEAR"]),
+        int_col("Size", [10, 20, 30, 40, 50, 60, 70]),
+    ]
+)
+
+
+@ui.component
+def t_controlled_component():
+    # Passing `sorts` and `quick_filters` makes them controlled;
+    # server changes re-apply to the grid.
+    sorts, set_sorts = ui.use_state([ui.TableSort(column="Size", direction="ASC")])
+    quick_filters, set_quick_filters = ui.use_state({"Sym": "CAT"})
+    return [
+        ui.button(
+            "Update sort and filter",
+            on_press=lambda _: (
+                set_sorts([ui.TableSort(column="Size", direction="DESC")]),
+                set_quick_filters({"Sym": "DOG"}),
+            ),
+        ),
+        ui.table(
+            _persist_table,
+            sorts=sorts,
+            on_sorts_change=set_sorts,
+            quick_filters=quick_filters,
+            on_quick_filters_change=set_quick_filters,
+            show_quick_filters=True,
+        ),
+    ]
+
+
+t_controlled = t_controlled_component()
+
+# Default props set the initial state. User changes are persisted and restored
+# on reload.
+t_default = ui.table(
+    _persist_table,
+    default_sorts=ui.TableSort(column="Size", direction="ASC"),
+    default_quick_filters={"Sym": "CAT"},
+    show_quick_filters=True,
+)
+
+
+def _format_sorts(sorts: list[Any]) -> str:
+    def describe(sort: Any) -> str:
+        if isinstance(sort, ui.TableSort):
+            column, direction, is_abs = sort.column, sort.direction, sort.is_abs
+        else:
+            column, direction, is_abs = (
+                sort["column"],
+                sort["direction"],
+                sort.get("is_abs", False),
+            )
+        return f"{column}:{direction}{':ABS' if is_abs else ''}"
+
+    return ", ".join(describe(sort) for sort in sorts) if sorts else "None"
+
+
+def _format_quick_filters(quick_filters: dict[str, str]) -> str:
+    return (
+        ", ".join(f"{col}={value}" for col, value in sorted(quick_filters.items()))
+        if quick_filters
+        else "None"
+    )
+
+
+@ui.component
+def t_controlled_roundtrip_component():
+    # Both controlled. User changes in the grid flow up through the callbacks and
+    # back down as the new controlled values.
+    sorts, set_sorts = ui.use_state([ui.TableSort(column="Size", direction="ASC")])
+    quick_filters, set_quick_filters = ui.use_state({"Sym": "CAT"})
+    return ui.flex(
+        ui.text(f"Sorts: {_format_sorts(sorts)}"),
+        ui.text(f"Filters: {_format_quick_filters(quick_filters)}"),
+        ui.table(
+            _persist_table,
+            sorts=sorts,
+            on_sorts_change=set_sorts,
+            quick_filters=quick_filters,
+            on_quick_filters_change=set_quick_filters,
+            show_quick_filters=True,
+        ),
+        direction="column",
+    )
+
+
+t_controlled_roundtrip = t_controlled_roundtrip_component()
+
+
+@ui.component
+def t_sorts_controlled_component():
+    # `sorts` is controlled; `default_quick_filters` is only the initial state, so
+    # later changes to it are ignored.
+    sorts, set_sorts = ui.use_state([ui.TableSort(column="Size", direction="ASC")])
+    quick_filters, set_quick_filters = ui.use_state({"Sym": "CAT"})
+    return ui.flex(
+        ui.button(
+            "Update sort and filter",
+            on_press=lambda _: (
+                set_sorts([ui.TableSort(column="Size", direction="DESC")]),
+                set_quick_filters({"Sym": "BEAR"}),
+            ),
+        ),
+        ui.table(
+            _persist_table,
+            sorts=sorts,
+            on_sorts_change=set_sorts,
+            default_quick_filters=quick_filters,
+            show_quick_filters=True,
+        ),
+        direction="column",
+    )
+
+
+t_sorts_controlled = t_sorts_controlled_component()
+
+
+@ui.component
+def t_quick_filters_controlled_component():
+    # `quick_filters` is controlled; `default_sorts` is only the initial state, so
+    # later changes to it are ignored.
+    sorts, set_sorts = ui.use_state([ui.TableSort(column="Size", direction="ASC")])
+    quick_filters, set_quick_filters = ui.use_state({"Sym": "CAT"})
+    return ui.flex(
+        ui.button(
+            "Update sort and filter",
+            on_press=lambda _: (
+                set_sorts([ui.TableSort(column="Size", direction="DESC")]),
+                set_quick_filters({"Sym": "BEAR"}),
+            ),
+        ),
+        ui.table(
+            _persist_table,
+            default_sorts=sorts,
+            quick_filters=quick_filters,
+            on_quick_filters_change=set_quick_filters,
+            show_quick_filters=True,
+        ),
+        direction="column",
+    )
+
+
+t_quick_filters_controlled = t_quick_filters_controlled_component()
+
+
+@ui.component
+def t_sorts_read_only_component():
+    # Only sorting is locked down; the quick filter bar stays editable.
+    sorts, set_sorts = ui.use_state([ui.TableSort(column="Size", direction="ASC")])
+    quick_filters, set_quick_filters = ui.use_state({"Sym": "CAT"})
+    return ui.flex(
+        ui.text(f"Sorts: {_format_sorts(sorts)}"),
+        ui.text(f"Filters: {_format_quick_filters(quick_filters)}"),
+        ui.table(
+            _persist_table,
+            sorts=sorts,
+            on_sorts_change=set_sorts,
+            quick_filters=quick_filters,
+            on_quick_filters_change=set_quick_filters,
+            show_quick_filters=True,
+            is_sorts_read_only=True,
+        ),
+        direction="column",
+    )
+
+
+t_sorts_read_only = t_sorts_read_only_component()
+
+
+@ui.component
+def t_quick_filters_read_only_component():
+    # Only the quick filter bar is locked down; sorting stays available.
+    sorts, set_sorts = ui.use_state([ui.TableSort(column="Size", direction="ASC")])
+    quick_filters, set_quick_filters = ui.use_state({"Sym": "CAT"})
+    return ui.flex(
+        ui.text(f"Sorts: {_format_sorts(sorts)}"),
+        ui.text(f"Filters: {_format_quick_filters(quick_filters)}"),
+        ui.table(
+            _persist_table,
+            sorts=sorts,
+            on_sorts_change=set_sorts,
+            quick_filters=quick_filters,
+            on_quick_filters_change=set_quick_filters,
+            show_quick_filters=True,
+            is_quick_filters_read_only=True,
+        ),
+        direction="column",
+    )
+
+
+t_quick_filters_read_only = t_quick_filters_read_only_component()
 
 from deephaven import agg
 
