@@ -183,7 +183,7 @@
 }
 
 .tvl-legend-interactive .tvl-legend-row:hover {
-  background: var(--dh-color-hover-bg, rgb(255 255 255 / 8%));
+  background: var(--dh-color-highlight-hover);
 }
 
 .tvl-legend-interactive .tvl-legend-row:focus-visible {
