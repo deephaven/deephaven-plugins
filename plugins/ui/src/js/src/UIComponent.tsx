@@ -1,5 +1,5 @@
-import React, { useCallback, useMemo } from 'react';
-import { useDhId } from '@deephaven/dashboard';
+import React, { useCallback, useMemo, useState } from 'react';
+import { useDhId, useUnclaimedEntryFilter } from '@deephaven/dashboard';
 import { type UriVariableDescriptor } from '@deephaven/jsapi-bootstrap';
 import type { dh } from '@deephaven/jsapi-types';
 import {
@@ -9,6 +9,7 @@ import {
 import { nanoid } from 'nanoid';
 import { type WidgetData, type WidgetDataUpdate } from './widget/WidgetTypes';
 import WidgetHandler from './widget/WidgetHandler';
+import { type WidgetStatus } from './layout/WidgetStatusContext';
 
 type UIComponentProps = WidgetComponentProps<dh.Widget> & {
   // Might be loading a URI resolved widget...
@@ -42,6 +43,12 @@ export function UIComponent(props: UIComponentProps): JSX.Element | null {
     [setWidgetData]
   );
 
+  const [isWidgetReady, setIsWidgetReady] = useState(false);
+  const handleStatusChange = useCallback((status: WidgetStatus) => {
+    setIsWidgetReady(status.status === 'ready');
+  }, []);
+  useUnclaimedEntryFilter(isWidgetReady);
+
   const descriptor = uri ?? widgetDescriptor;
   if (descriptor == null) {
     throw new Error('No widget descriptor');
@@ -63,6 +70,7 @@ export function UIComponent(props: UIComponentProps): JSX.Element | null {
       widgetDescriptor={descriptor}
       initialData={widgetData}
       onDataChange={handleDataChange}
+      onStatusChange={handleStatusChange}
       renderEmptyDocument={renderEmptyDocument}
       id={id}
     />

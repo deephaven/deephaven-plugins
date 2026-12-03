@@ -15,6 +15,7 @@ import {
   useListener,
   type PersistentState,
   PersistentStateProvider,
+  UnclaimedEntryFilter,
   usePanelId as useLayoutPanelId,
 } from '@deephaven/dashboard';
 import {
@@ -357,6 +358,7 @@ function ReactPanel({
                     onChange={onDataChange}
                     keyRoot={__dhId}
                   >
+                    <UnclaimedEntryFilter ready={isDocumentReady} />
                     {renderedChildren ?? null}
                   </PersistentStateProvider>
                 </ReactPanelErrorBoundary>

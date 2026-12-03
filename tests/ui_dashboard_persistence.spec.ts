@@ -190,6 +190,38 @@ async function expectActiveTableColumns(
   await closeTableSidebar(page);
 }
 
+type SavedEntry = [key: string, value: unknown];
+
+/**
+ * Gets the saved `ui.dashboard` layout entries from the workspace in local storage.
+ * @param page The page
+ * @returns The saved entries
+ */
+async function getSavedDashboardEntries(page: Page): Promise<SavedEntry[]> {
+  return page.evaluate(() => {
+    const entries: SavedEntry[] = [];
+    function collect(value: unknown): void {
+      if (Array.isArray(value)) {
+        if (
+          value.length === 2 &&
+          typeof value[0] === 'string' &&
+          value[0].endsWith('::NestedDashboardData')
+        ) {
+          entries.push(value as SavedEntry);
+          return;
+        }
+        value.forEach(collect);
+      } else if (value != null && typeof value === 'object') {
+        Object.values(value).forEach(collect);
+      }
+    }
+    collect(
+      JSON.parse(localStorage.getItem('deephaven.WorkspaceStorage') ?? '{}')
+    );
+    return entries;
+  });
+}
+
 test.describe('Dashboard persistence', () => {
   // Input persistence: text fields and pickers should keep their values after a
   // refresh when the layout is persisted.
@@ -493,6 +525,89 @@ def ${changed}():
     await expect(restoredPanel.getByLabel('Shout')).toHaveValue('FOO');
     await expect(restoredPanel.getByLabel('Greeting')).toHaveValue('Goodbye');
     await expect(restoredPanel.getByLabel('Unchanged')).toHaveValue('Kept');
+  });
+
+  // A dashboard's saved layout is keyed by the path of components above it, so
+  // renaming one, e.g. in a redeploy, leaves the old layout behind. It's dropped once
+  // the widget is ready on a page load where no component claims it.
+  test('saved layout of a renamed dashboard component is dropped', async ({
+    page,
+    browser,
+  }) => {
+    await gotoPage(page, '');
+
+    // Unique names, since browsers run in parallel against the same server
+    const varName = generateVarName();
+    const oldKey = `__main__.${varName}_old/`;
+    const newKey = `__main__.${varName}_new/`;
+    const dashboardCode = (name: string) => `from deephaven import ui
+
+@ui.component
+def ${varName}_${name}():
+    return ui.dashboard(
+        ui.row(
+            ui.panel(ui.heading("Left"), title="Left"),
+            ui.panel(ui.heading("Right"), title="Right"),
+        )
+    )
+
+${varName} = ui.panel(${varName}_${name}(), title="${varName}")`;
+    const savedKeys = async () =>
+      (await getSavedDashboardEntries(page)).map(([key]) => key);
+    const savedOldEntry = async () =>
+      (await getSavedDashboardEntries(page)).find(([key]) =>
+        key.includes(oldKey)
+      );
+    const reloadAndWaitForDashboard = async (): Promise<Locator> => {
+      await page.reload();
+      await waitForLoad(page);
+      const restoredPanel = page
+        .locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE)
+        .first();
+      await expect(
+        restoredPanel.getByRole('heading', { name: 'Right' })
+      ).toBeVisible();
+      return restoredPanel;
+    };
+
+    await runInConsole(page, dashboardCode('old'));
+    await expect(
+      page
+        .locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE)
+        .first()
+        .getByRole('heading', { name: 'Right' })
+    ).toBeVisible();
+    await persistLayout(page);
+    await expect
+      .poll(savedKeys)
+      .toContainEqual(expect.stringContaining(oldKey));
+
+    await test.step('Rename the component from another session', async () => {
+      // Firefox occasionally pastes stale clipboard contents in a second context
+      await expect(async () => {
+        const otherContext = await browser.newContext();
+        try {
+          const otherPage = await otherContext.newPage();
+          await gotoPage(otherPage, page.url());
+          await runInConsole(otherPage, dashboardCode('new'));
+          await expect(
+            otherPage
+              .locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE)
+              .first()
+              .getByRole('heading', { name: 'Right' })
+          ).toBeVisible();
+        } finally {
+          await otherContext.close();
+        }
+      }).toPass();
+    });
+
+    await test.step('Reload: the old layout is dropped', async () => {
+      const restoredPanel = await reloadAndWaitForDashboard();
+      await expect.poll(savedOldEntry).toBeUndefined();
+      expect(await savedKeys()).toContainEqual(expect.stringContaining(newKey));
+      await expect(restoredPanel.locator('.lm_tab')).toHaveCount(2);
+    });
   });
 
   // Panel count: the widget's saved state decides how many panels it renders
