@@ -1,21 +1,26 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type TestInfo } from '@playwright/test';
 import { openPanel, gotoPage, SELECTORS } from './utils';
 
-// Tests must run serially within each browser project because they share
-// global server-side state. Each test resets to a known state first to
-// handle cross-browser interference from parallel projects.
+// Tests share global server-side state, so they run serially within each
+// browser project, and each project uses its own widget (with its own global
+// state) so parallel browser projects don't interfere with each other.
+test.describe.configure({ mode: 'serial' });
 
-test('shared state displays initial value', async ({ page }) => {
+function widgetName(testInfo: TestInfo): string {
+  return `ui_shared_state_${testInfo.project.name}`;
+}
+
+test('shared state displays initial value', async ({ page }, testInfo) => {
   await gotoPage(page, '');
   await openPanel(
     page,
-    'ui_shared_state',
+    widgetName(testInfo),
     SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE
   );
 
   const panel = page.locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE);
 
-  // Reset to known state (other browser projects may have changed it)
+  // Reset to known state (earlier tests may have changed it)
   await panel.getByRole('button', { name: 'Reset' }).click();
   await expect(panel.getByRole('button', { name: 'Count: 0' })).toBeVisible();
   await expect(panel.getByText('Mirror: 0')).toBeVisible();
@@ -23,11 +28,11 @@ test('shared state displays initial value', async ({ page }) => {
 
 test('shared state syncs when increment button is clicked', async ({
   page,
-}) => {
+}, testInfo) => {
   await gotoPage(page, '');
   await openPanel(
     page,
-    'ui_shared_state',
+    widgetName(testInfo),
     SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE
   );
 
@@ -50,11 +55,11 @@ test('shared state syncs when increment button is clicked', async ({
   await expect(panel.getByText('Mirror: 2')).toBeVisible();
 });
 
-test('shared state resets correctly', async ({ page }) => {
+test('shared state resets correctly', async ({ page }, testInfo) => {
   await gotoPage(page, '');
   await openPanel(
     page,
-    'ui_shared_state',
+    widgetName(testInfo),
     SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE
   );
 
@@ -75,11 +80,11 @@ test('shared state resets correctly', async ({ page }) => {
 
 test('shared state with callable initializer displays initial value', async ({
   page,
-}) => {
+}, testInfo) => {
   await gotoPage(page, '');
   await openPanel(
     page,
-    'ui_shared_state',
+    widgetName(testInfo),
     SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE
   );
 
@@ -91,11 +96,11 @@ test('shared state with callable initializer displays initial value', async ({
 
 test('shared state with callable initializer updates correctly', async ({
   page,
-}) => {
+}, testInfo) => {
   await gotoPage(page, '');
   await openPanel(
     page,
-    'ui_shared_state',
+    widgetName(testInfo),
     SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE
   );
 
