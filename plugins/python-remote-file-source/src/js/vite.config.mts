@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       external: [
         'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
         'react-dom',
         'redux',
         'react-redux',

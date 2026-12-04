@@ -28,7 +28,8 @@ Each js plugin should be the following:
 - Package name `@deephaven/js-plugin-<folderName>`
 - Independent versioning, `npm install`, `npm run build`
 - Exported as a CJS bundle
-- Externalize `react`, `react-dom`, `redux`, `react-redux`, and any appropriate `@deephaven/*` packages if used
+- Externalize `react`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `react-dom`, `redux`, `react-redux`, and any appropriate `@deephaven/*` packages if used
+  - Externalizing the JSX runtime ensures elements are created with the host's React version
   - Add it as a `rollupOptions.external` in `vite.config.ts`
 
 ## Development
