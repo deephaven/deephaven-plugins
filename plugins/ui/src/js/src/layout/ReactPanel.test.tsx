@@ -662,19 +662,13 @@ describe('unclaimed persisted state', () => {
       descriptor: defaultDescriptor,
       error: new Error('restarting'),
     },
-  ])('keeps an unclaimed entry while the widget is $status', status => {
+  ])('does not save while the widget is $status', status => {
     const onDataChange = jest.fn();
     const portals = new Map([[mockPanelId, document.createElement('div')]]);
-    const { rerender } = render(
-      renderPanel({ onDataChange, status: defaultStatus, portals })
-    );
-    onDataChange.mockClear();
+    render(renderPanel({ onDataChange, status, portals }));
 
-    // The content unmounts while the query restarts, which saves
-    rerender(renderPanel({ onDataChange, status, portals }));
-
-    expect(onDataChange).toHaveBeenCalled();
-    expect(lastSavedKeys(onDataChange)).toEqual(['.::old']);
+    // Saving now would drop the saved state, since none of the content has requested it yet
+    expect(onDataChange).not.toHaveBeenCalled();
   });
 });
 
