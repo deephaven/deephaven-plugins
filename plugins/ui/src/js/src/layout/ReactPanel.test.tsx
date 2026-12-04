@@ -9,6 +9,7 @@ import {
   useLayoutManager,
   useListener,
 } from '@deephaven/dashboard';
+import { FiberProvider } from '@deephaven/dashboard/dist/useFiber';
 import type { ContentItem } from '@deephaven/golden-layout';
 import { TestUtils } from '@deephaven/test-utils';
 import ReactPanel from './ReactPanel';
@@ -599,6 +600,75 @@ describe('persistent state key root', () => {
       })
     );
     expect(onMount).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('unclaimed persisted state', () => {
+  const unclaimedEntry = [
+    `${mockPanelId}::old`,
+    { state: 'old state', version: 1, type: 'old' },
+  ];
+
+  function StateUser(): JSX.Element {
+    const [state] = DashboardModule.usePersistentState('current state', {
+      type: 'current',
+      version: 1,
+    });
+    return <div>{state}</div>;
+  }
+
+  function lastSavedKeys(onDataChange: jest.Mock): string[] {
+    return (onDataChange.mock.calls.at(-1)[1] as [string, unknown][]).map(
+      ([key]) => key
+    );
+  }
+
+  function renderPanel({
+    onDataChange,
+    status,
+    portals,
+  }: {
+    onDataChange: jest.Mock;
+    status: WidgetStatus;
+    portals: PortalPanelMap;
+  }): JSX.Element {
+    return (
+      <FiberProvider>
+        <WidgetStatusContext.Provider value={status}>
+          <PortalPanelManagerContext.Provider value={portals}>
+            {makeReactPanelManager({
+              children: <StateUser />,
+              onDataChange,
+              getInitialData: jest.fn(() => [unclaimedEntry]),
+            })}
+          </PortalPanelManagerContext.Provider>
+        </WidgetStatusContext.Provider>
+      </FiberProvider>
+    );
+  }
+
+  it('drops an unclaimed entry while the widget is ready', () => {
+    const onDataChange = jest.fn();
+    const portals = new Map([[mockPanelId, document.createElement('div')]]);
+    render(renderPanel({ onDataChange, status: defaultStatus, portals }));
+
+    expect(lastSavedKeys(onDataChange)).toEqual(['.::current']);
+  });
+
+  it.each([
+    { status: 'loading' as const, descriptor: defaultDescriptor },
+    {
+      status: 'error' as const,
+      descriptor: defaultDescriptor,
+      error: new Error('restarting'),
+    },
+  ])('does not save while the widget is $status', status => {
+    const onDataChange = jest.fn();
+    const portals = new Map([[mockPanelId, document.createElement('div')]]);
+    render(renderPanel({ onDataChange, status, portals }));
+
+    // Saving now would drop the saved state, since none of the content has requested it yet
+    expect(onDataChange).not.toHaveBeenCalled();
   });
 });
 
