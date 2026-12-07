@@ -14,8 +14,8 @@ import {
   useLayoutManager,
   useListener,
   type PersistentState,
+  PersistentStateFilterView,
   PersistentStateProvider,
-  UnclaimedEntryFilter,
   usePanelId as useLayoutPanelId,
 } from '@deephaven/dashboard';
 import {
@@ -35,6 +35,12 @@ import { usePortalPanelManager } from './PortalPanelManagerContext';
 import { getPanelKey, usePanelKeyScope } from './PanelKeyScopeContext';
 import ReactPanelErrorBoundary from './ReactPanelErrorBoundary';
 import useWidgetStatus from './useWidgetStatus';
+import {
+  PendingContentContext,
+  usePendingContentTracker,
+} from './PendingContentContext';
+import usePendingContentFilter from './usePendingContentFilter';
+import unclaimedEntryFilter from './UnclaimedEntryFilter';
 import WidgetErrorView from '../widget/WidgetErrorView';
 import { NestedPanelError } from '../errors';
 
@@ -162,6 +168,12 @@ function ReactPanel({
   const widgetStatus = useWidgetStatus();
   // Placeholders shown before the document is ready don't have the panel's title
   const isDocumentReady = widgetStatus.status === 'ready';
+  // Removes saved state no component claims, once this panel and anything in it that loads on its own are ready
+  const pendingContentTracker = usePendingContentTracker(!isDocumentReady);
+  const persistentStateFilter = usePendingContentFilter(
+    unclaimedEntryFilter,
+    pendingContentTracker
+  );
 
   useEffect(
     () => () => {
@@ -358,8 +370,12 @@ function ReactPanel({
                     onChange={onDataChange}
                     keyRoot={__dhId}
                   >
-                    <UnclaimedEntryFilter ready={isDocumentReady} />
-                    {renderedChildren ?? null}
+                    <PersistentStateFilterView filter={persistentStateFilter} />
+                    <PendingContentContext.Provider
+                      value={pendingContentTracker.pendingContent}
+                    >
+                      {renderedChildren ?? null}
+                    </PendingContentContext.Provider>
                   </PersistentStateProvider>
                 </ReactPanelErrorBoundary>
               </Flex>
