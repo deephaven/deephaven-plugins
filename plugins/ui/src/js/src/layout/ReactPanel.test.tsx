@@ -670,6 +670,44 @@ describe('unclaimed persisted state', () => {
     // Saving now would drop the saved state, since none of the content has requested it yet
     expect(onDataChange).not.toHaveBeenCalled();
   });
+
+  it('restores legacy saved state once the document replaces the loading placeholder', () => {
+    // Legacy state is a plain array, only moved into the provider as components request it
+    let savedData: unknown[] = [
+      { state: 'saved state', version: 1, type: 'current' },
+    ];
+    const onDataChange = jest.fn((panelId: string, data: unknown[]) => {
+      savedData = data;
+    });
+    const getInitialData = jest.fn(() => savedData);
+    const portal = document.createElement('div');
+    const portals = new Map([[mockPanelId, portal]]);
+    const renderWith = (status: WidgetStatus, dhId?: string) => (
+      <FiberProvider>
+        <WidgetStatusContext.Provider value={status}>
+          <PortalPanelManagerContext.Provider value={portals}>
+            {makeReactPanelManager({
+              children: <StateUser />,
+              onDataChange,
+              getInitialData,
+              dhId,
+            })}
+          </PortalPanelManagerContext.Provider>
+        </WidgetStatusContext.Provider>
+      </FiberProvider>
+    );
+
+    // A placeholder panel, with no `__dhId`, while the document loads
+    const { rerender } = render(
+      renderWith({ status: 'loading', descriptor: defaultDescriptor })
+    );
+    expect(onDataChange).not.toHaveBeenCalled();
+
+    // The document supplies `__dhId`, which remounts the provider with the panel's saved data
+    rerender(renderWith(defaultStatus, '/ui.panel'));
+
+    expect(within(portal).getByText('saved state')).toBeDefined();
+  });
 });
 
 describe('key', () => {
