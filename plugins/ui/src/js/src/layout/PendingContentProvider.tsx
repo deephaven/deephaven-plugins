@@ -21,8 +21,8 @@ export function PendingContentProvider({
   children,
 }: React.PropsWithChildren<{ isPending?: boolean }>): JSX.Element {
   const pendingCount = useRef(0);
-  // Starts from its own content, so nothing acts on "nothing pending" before its first layout effect registers it
-  const [hasPending, setHasPending] = useState(isPending);
+  // Starts pending, so nothing acts on "nothing pending" before the content mounting with it has registered
+  const [hasPending, setHasPending] = useState(true);
 
   const register = useCallback(() => {
     pendingCount.current += 1;
@@ -38,6 +38,11 @@ export function PendingContentProvider({
     () => (isPending ? register() : undefined),
     [isPending, register]
   );
+
+  // Layout effects below this run first, so all content that mounted with this provider has registered by now
+  useLayoutEffect(() => {
+    setHasPending(pendingCount.current > 0);
+  }, []);
 
   const isAnyPending = useCallback(() => pendingCount.current > 0, []);
   const value = useMemo<PendingContentContextValue>(

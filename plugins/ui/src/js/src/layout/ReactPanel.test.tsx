@@ -24,6 +24,7 @@ import PortalPanelManagerContext, {
 } from './PortalPanelManagerContext';
 import WidgetStatusContext, { type WidgetStatus } from './WidgetStatusContext';
 import { PanelKeyScopeContext } from './PanelKeyScopeContext';
+import { usePendingContent } from './PendingContentContext';
 
 const mockPanelId = 'test-panel-id';
 // Stable like the real manager's, so re-renders don't re-run the panel's effects
@@ -707,6 +708,42 @@ describe('unclaimed persisted state', () => {
     rerender(renderWith(defaultStatus, '/ui.panel'));
 
     expect(within(portal).getByText('saved state')).toBeDefined();
+  });
+
+  it('keeps legacy saved state of content that is still loading when a ready panel mounts', () => {
+    function LoadingContent({ isLoading }: { isLoading: boolean }) {
+      usePendingContent(isLoading);
+      return isLoading ? null : <StateUser />;
+    }
+    const onDataChange = jest.fn();
+    const portal = document.createElement('div');
+    const portals = new Map([[mockPanelId, portal]]);
+    const renderWith = (isLoading: boolean) => (
+      <FiberProvider>
+        <WidgetStatusContext.Provider value={defaultStatus}>
+          <PortalPanelManagerContext.Provider value={portals}>
+            {makeReactPanelManager({
+              children: <LoadingContent isLoading={isLoading} />,
+              onDataChange,
+              getInitialData: jest.fn(() => [
+                { state: 'saved state', version: 1, type: 'current' },
+              ]),
+            })}
+          </PortalPanelManagerContext.Provider>
+        </WidgetStatusContext.Provider>
+      </FiberProvider>
+    );
+
+    const { rerender } = render(renderWith(true));
+    // Saving now would drop the legacy entry, since the loading content hasn't requested it yet
+    expect(onDataChange).not.toHaveBeenCalled();
+
+    rerender(renderWith(false));
+
+    expect(within(portal).getByText('saved state')).toBeDefined();
+    expect(onDataChange.mock.calls.at(-1)[1]).toEqual([
+      ['.::current', { state: 'saved state', version: 1, type: 'current' }],
+    ]);
   });
 });
 
