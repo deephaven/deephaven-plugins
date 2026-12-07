@@ -8,7 +8,7 @@ import {
 import { FiberProvider } from '@deephaven/dashboard/dist/useFiber';
 import UIComponent from './UIComponent';
 import {
-  type PendingContentState,
+  type PendingContentContextValue,
   usePendingContentState,
 } from './layout/PendingContentContext';
 import PendingContentProvider from './layout/PendingContentProvider';
@@ -103,7 +103,7 @@ it('keeps unclaimed state until the widget is ready, then drops it', () => {
 });
 
 it('reports to the enclosing content instead of filtering when nested', () => {
-  const pending: { state: PendingContentState | null } = { state: null };
+  const pending: { state: PendingContentContextValue | null } = { state: null };
   function PendingStateReader(): null {
     pending.state = usePendingContentState();
     return null;

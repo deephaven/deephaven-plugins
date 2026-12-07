@@ -6,10 +6,8 @@ import React, {
   useState,
 } from 'react';
 import {
-  type PendingContentRegistry,
-  PendingContentRegistryContext,
-  type PendingContentState,
-  PendingContentStateContext,
+  PendingContentContext,
+  type PendingContentContextValue,
 } from './PendingContentContext';
 
 /**
@@ -26,38 +24,31 @@ export function PendingContentProvider({
   // Starts from its own content, so nothing acts on "nothing pending" before its first layout effect registers it
   const [hasPending, setHasPending] = useState(isPending);
 
-  const registry = useMemo<PendingContentRegistry>(
-    () => ({
-      register: () => {
-        pendingCount.current += 1;
-        setHasPending(true);
-        return () => {
-          pendingCount.current -= 1;
-          setHasPending(pendingCount.current > 0);
-        };
-      },
-    }),
-    []
-  );
+  const register = useCallback(() => {
+    pendingCount.current += 1;
+    setHasPending(true);
+    return () => {
+      pendingCount.current -= 1;
+      setHasPending(pendingCount.current > 0);
+    };
+  }, []);
 
   // Registered the same way as content below, so it's counted before any of the commit's passive effects
   useLayoutEffect(
-    () => (isPending ? registry.register() : undefined),
-    [isPending, registry]
+    () => (isPending ? register() : undefined),
+    [isPending, register]
   );
 
   const isAnyPending = useCallback(() => pendingCount.current > 0, []);
-  const state = useMemo<PendingContentState>(
-    () => ({ hasPending, isPending: isAnyPending }),
-    [hasPending, isAnyPending]
+  const value = useMemo<PendingContentContextValue>(
+    () => ({ register, hasPending, isPending: isAnyPending }),
+    [register, hasPending, isAnyPending]
   );
 
   return (
-    <PendingContentRegistryContext.Provider value={registry}>
-      <PendingContentStateContext.Provider value={state}>
-        {children}
-      </PendingContentStateContext.Provider>
-    </PendingContentRegistryContext.Provider>
+    <PendingContentContext.Provider value={value}>
+      {children}
+    </PendingContentContext.Provider>
   );
 }
 
