@@ -3,7 +3,6 @@ import { act, render } from '@testing-library/react';
 import {
   PanelIdContext,
   type PersistentState,
-  PersistentStateFilterView,
   PersistentStateProvider,
   usePersistentState,
 } from '@deephaven/dashboard';
@@ -11,11 +10,8 @@ import { FiberProvider } from '@deephaven/dashboard/dist/useFiber';
 import { type useWidget } from '@deephaven/jsapi-bootstrap';
 import { PluginsContext } from '@deephaven/plugin';
 import UriObjectView from './UriObjectView';
-import {
-  PendingContentContext,
-  usePendingContentTracker,
-} from '../layout/PendingContentContext';
-import usePendingContentFilter from '../layout/usePendingContentFilter';
+import PendingContentProvider from '../layout/PendingContentProvider';
+import PendingContentFilterView from '../layout/PendingContentFilterView';
 import unclaimedEntryFilter from '../layout/UnclaimedEntryFilter';
 
 let mockWidgetWrapper: ReturnType<typeof useWidget>;
@@ -44,17 +40,12 @@ function StateUser(): JSX.Element {
 
 /** Filters unclaimed state like a ready panel, holding the URI widget */
 function ReadyPanelContent(): JSX.Element {
-  const tracker = usePendingContentTracker();
-  const filter = usePendingContentFilter(unclaimedEntryFilter, tracker);
-  const { pendingContent } = tracker;
   return (
-    <>
-      <PersistentStateFilterView filter={filter} />
-      <PendingContentContext.Provider value={pendingContent}>
-        <StateUser />
-        <UriObjectView uri="dh://test/uri" __dhId={`${PANEL_ID}/uri`} />
-      </PendingContentContext.Provider>
-    </>
+    <PendingContentProvider>
+      <PendingContentFilterView filter={unclaimedEntryFilter} />
+      <StateUser />
+      <UriObjectView uri="dh://test/uri" __dhId={`${PANEL_ID}/uri`} />
+    </PendingContentProvider>
   );
 }
 

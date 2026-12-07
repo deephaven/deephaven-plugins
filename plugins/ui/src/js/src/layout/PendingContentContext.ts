@@ -1,91 +1,53 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, useContext, useLayoutEffect } from 'react';
 
-/** Content that loads on its own, e.g. a widget from a URI, inside content that tracks it */
-export type PendingContent = {
+/** Registers content that is still loading. Provided by `PendingContentProvider`. */
+export type PendingContentRegistry = {
   /**
-   * Adds content that hasn't loaded yet.
-   * @returns A function that removes it once it has loaded
+   * Registers content that hasn't loaded yet.
+   * @returns A function that unregisters it once it has loaded
    */
-  add: () => () => void;
+  register: () => () => void;
 };
 
-export const PendingContentContext = createContext<PendingContent | null>(null);
-
-/**
- * Reports content that is still loading to the closest `PendingContentContext`.
- * @param isPending Whether the content is still loading, or failed to load
- */
-export function usePendingContent(isPending: boolean): void {
-  const pendingContent = useContext(PendingContentContext);
-
-  // A layout effect, so content that mounts in a commit is counted before any of that commit's
-  // passive effects run, e.g. ones that act once everything has loaded
-  useLayoutEffect(
-    () => (isPending ? pendingContent?.add() : undefined),
-    [isPending, pendingContent]
-  );
-}
-
-/** Tracks the pending content reported to it, for the component that provides `PendingContentContext` */
-export type PendingContentTracker = {
-  /** The value to provide in `PendingContentContext` */
-  pendingContent: PendingContent;
-
+/** Whether any content is still loading. Provided by `PendingContentProvider`. */
+export type PendingContentState = {
   /** Whether any content is pending, as of the last render */
   hasPending: boolean;
 
   /**
-   * Whether any content is pending right now, including content that mounted after the last render
+   * Whether any content is pending right now, including content that registered after the last render
    * @returns True if any content is pending
    */
   isPending: () => boolean;
 };
 
+// Separate contexts, so content that registers doesn't re-render, and register again, whenever the state changes
+export const PendingContentRegistryContext =
+  createContext<PendingContentRegistry | null>(null);
+
+export const PendingContentStateContext =
+  createContext<PendingContentState | null>(null);
+
 /**
- * Tracks whether the content of a component, and the content below it that loads on its own, is still loading.
- * @param isPending Whether the component's own content is still loading, or failed to load.
- *                  It's tracked the same way as content below it, which reports through `PendingContentContext`.
- * @returns The tracker. Provide its `pendingContent` in `PendingContentContext`.
+ * Reports content that loads on its own, e.g. a widget from a URI, to the closest `PendingContentProvider`
+ * while it's still loading.
+ * @param isPending Whether the content is still loading, or failed to load
  */
-export function usePendingContentTracker(
-  isPending = false
-): PendingContentTracker {
-  const pendingCount = useRef(0);
-  // Starts from the component's own state, so no filter is added before its first layout effect counts it
-  const [hasPending, setHasPending] = useState(isPending);
+export function usePendingContent(isPending: boolean): void {
+  const registry = useContext(PendingContentRegistryContext);
 
-  const pendingContent = useMemo<PendingContent>(
-    () => ({
-      add: () => {
-        pendingCount.current += 1;
-        setHasPending(true);
-        return () => {
-          pendingCount.current -= 1;
-          setHasPending(pendingCount.current > 0);
-        };
-      },
-    }),
-    []
-  );
-
-  // Reported the same way as content below, so it's counted before any of the commit's passive effects
+  // A layout effect, so content that mounts in a commit is registered before any of that commit's
+  // passive effects run, e.g. ones that act once nothing is pending
   useLayoutEffect(
-    () => (isPending ? pendingContent.add() : undefined),
-    [isPending, pendingContent]
+    () => (isPending ? registry?.register() : undefined),
+    [isPending, registry]
   );
+}
 
-  const isAnyPending = useCallback(() => pendingCount.current > 0, []);
-
-  return useMemo(
-    () => ({ pendingContent, hasPending, isPending: isAnyPending }),
-    [pendingContent, hasPending, isAnyPending]
-  );
+/**
+ * Gets whether any content below the closest `PendingContentProvider` is still loading.
+ * @returns The state, or null if there is no provider
+ */
+export function usePendingContentState(): PendingContentState | null {
+  return useContext(PendingContentStateContext);
 }

@@ -3,17 +3,13 @@ import { act, render } from '@testing-library/react';
 import {
   PanelIdContext,
   type PersistentState,
-  PersistentStateFilterView,
   PersistentStateProvider,
   usePersistentState,
 } from '@deephaven/dashboard';
 import { FiberProvider } from '@deephaven/dashboard/dist/useFiber';
-import {
-  PendingContentContext,
-  usePendingContent,
-  usePendingContentTracker,
-} from './PendingContentContext';
-import usePendingContentFilter from './usePendingContentFilter';
+import { usePendingContent } from './PendingContentContext';
+import PendingContentProvider from './PendingContentProvider';
+import PendingContentFilterView from './PendingContentFilterView';
 import unclaimedEntryFilter from './UnclaimedEntryFilter';
 
 const PANEL_ID = 'test-panel';
@@ -39,17 +35,12 @@ function Panel({
   ready: boolean;
   isPending: boolean;
 }): JSX.Element {
-  const tracker = usePendingContentTracker(!ready);
-  const filter = usePendingContentFilter(unclaimedEntryFilter, tracker);
-  const { pendingContent } = tracker;
   return (
-    <>
-      <PersistentStateFilterView filter={filter} />
-      <PendingContentContext.Provider value={pendingContent}>
-        <StateUser />
-        <PendingContent isPending={isPending} />
-      </PendingContentContext.Provider>
-    </>
+    <PendingContentProvider isPending={!ready}>
+      <PendingContentFilterView filter={unclaimedEntryFilter} />
+      <StateUser />
+      <PendingContent isPending={isPending} />
+    </PendingContentProvider>
   );
 }
 

@@ -7,7 +7,11 @@ import {
 } from '@deephaven/dashboard';
 import { FiberProvider } from '@deephaven/dashboard/dist/useFiber';
 import UIComponent from './UIComponent';
-import { PendingContentContext } from './layout/PendingContentContext';
+import {
+  type PendingContentState,
+  usePendingContentState,
+} from './layout/PendingContentContext';
+import PendingContentProvider from './layout/PendingContentProvider';
 import { type WidgetHandlerProps } from './widget/WidgetHandler';
 
 // The shared mock replaces usePersistentState with useState, but these tests need the saved state
@@ -99,8 +103,11 @@ it('keeps unclaimed state until the widget is ready, then drops it', () => {
 });
 
 it('reports to the enclosing content instead of filtering when nested', () => {
-  const remove = jest.fn();
-  const add = jest.fn(() => remove);
+  const pending: { state: PendingContentState | null } = { state: null };
+  function PendingStateReader(): null {
+    pending.state = usePendingContentState();
+    return null;
+  }
   const onChange = jest.fn();
   render(
     <FiberProvider>
@@ -109,23 +116,24 @@ it('reports to the enclosing content instead of filtering when nested', () => {
           initialState={[unclaimedEntry]}
           onChange={onChange}
         >
-          <PendingContentContext.Provider value={{ add }}>
+          <PendingContentProvider>
+            <PendingStateReader />
             <UIComponent
               metadata={descriptor}
               fetch={jest.fn()}
               __dhId={PANEL_ID}
             />
-          </PendingContentContext.Provider>
+          </PendingContentProvider>
         </PersistentStateProvider>
       </PanelIdContext.Provider>
     </FiberProvider>
   );
-  expect(add).toHaveBeenCalledTimes(1);
+  expect(pending.state?.isPending()).toBe(true);
 
   act(() => {
     mockWidgetHandlerProps.onStatusChange?.({ status: 'ready', descriptor });
   });
-  expect(remove).toHaveBeenCalledTimes(1);
+  expect(pending.state?.isPending()).toBe(false);
   // The enclosing content filters the state, not the nested widget
   save();
   expect(lastSavedKeys(onChange)).toContain(

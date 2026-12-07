@@ -1,27 +1,28 @@
 import { useMemo } from 'react';
 import { type PersistentStateFilter } from '@deephaven/dashboard';
-import { type PendingContentTracker } from './PendingContentContext';
+import { usePendingContentState } from './PendingContentContext';
 
 /**
- * Applies a persistent state filter only while no content is pending.
- * This prevents the filter from being applied while content is still loading.
+ * Applies a persistent state filter only while no content below the closest `PendingContentProvider` is pending.
+ * Content that loads on its own saves its state in the same provider as the content around it,
+ * and hasn't claimed that state until it loads, so a filter on claims would remove it.
  * @param filter The filter. Memoize it, since a new filter writes the state.
- * @param tracker The tracker for the content saved in the provider the filter is added to
- * @returns The filter to add, or undefined to avoid adding a filter while content is pending
+ * @returns The filter to add, or undefined to avoid adding a filter while content is pending.
  */
 export function usePendingContentFilter(
-  filter: PersistentStateFilter,
-  tracker: PendingContentTracker
+  filter: PersistentStateFilter
 ): PersistentStateFilter | undefined {
-  const { hasPending, isPending } = tracker;
+  const state = usePendingContentState();
+  const hasPending = state?.hasPending ?? false;
+  const isPending = state?.isPending;
   return useMemo(
     () =>
       hasPending
         ? undefined
         : // Checked again when writing, as content mounting in the same commit as this filter
-          // reports it's pending before the filter writes, but after this render
+          // registers before the filter writes, but after this render
           (key, value, isClaimed) =>
-            !isPending() && filter(key, value, isClaimed),
+            isPending?.() !== true && filter(key, value, isClaimed),
     [filter, hasPending, isPending]
   );
 }
