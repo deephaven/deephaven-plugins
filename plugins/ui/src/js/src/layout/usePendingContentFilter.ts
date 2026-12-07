@@ -7,8 +7,7 @@ import { type PendingContentTracker } from './PendingContentContext';
  * This prevents the filter from being applied while content is still loading.
  * @param filter The filter. Memoize it, since a new filter writes the state.
  * @param tracker The tracker for the content saved in the provider the filter is added to
- * @returns The filter to add, or undefined while any content is pending.
- *          It changes once the pending content loads, which writes the state with it applied.
+ * @returns The filter to add, or undefined to avoid adding a filter while content is pending
  */
 export function usePendingContentFilter(
   filter: PersistentStateFilter,
