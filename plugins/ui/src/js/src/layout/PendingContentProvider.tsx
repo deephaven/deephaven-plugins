@@ -33,16 +33,15 @@ export function PendingContentProvider({
     };
   }, []);
 
-  // Registered the same way as content below, so it's counted before any of the commit's passive effects
-  useLayoutEffect(
-    () => (isPending ? register() : undefined),
-    [isPending, register]
-  );
-
-  // Layout effects below this run first, so all content that mounted with this provider has registered by now
+  // Registers this provider's own content. Otherwise, syncs with the content below,
+  // whose layout effects have already run, so content mounting with this provider is counted.
   useLayoutEffect(() => {
+    if (isPending) {
+      return register();
+    }
     setHasPending(pendingCount.current > 0);
-  }, []);
+    return undefined;
+  }, [isPending, register]);
 
   const isAnyPending = useCallback(() => pendingCount.current > 0, []);
   const value = useMemo<PendingContentContextValue>(
