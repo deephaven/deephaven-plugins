@@ -1,3 +1,4 @@
+import { IrisGridMetricCalculator } from '@deephaven/iris-grid';
 import { TestUtils } from '@deephaven/test-utils';
 import IrisGridPivotMetricCalculator from './IrisGridPivotMetricCalculator';
 import type IrisGridPivotModel from './IrisGridPivotModel';
@@ -9,6 +10,7 @@ import type {
 } from './IrisGridPivotTypes';
 
 const { createMockProxy } = TestUtils;
+const { ADVANCED_FILTER_MENU_ANCHOR_WIDTH } = IrisGridMetricCalculator;
 
 const COLUMN_HEADER_HEIGHT = 40;
 const FILTER_BAR_HEIGHT = 30;
@@ -113,9 +115,12 @@ describe('IrisGridPivotMetricCalculator', () => {
       expect(
         calculator.getAdvancedFilterMenuCoordinates(-1, state, metrics)
       ).toEqual({
-        x: filterCoords!.x + filterCoords!.width - 20,
+        x:
+          filterCoords!.x +
+          filterCoords!.width -
+          ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
         y: filterCoords!.y,
-        width: 20,
+        width: ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
         height: filterCoords!.height,
       });
     });
