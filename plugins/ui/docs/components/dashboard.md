@@ -541,7 +541,7 @@ dash_keyed_stacks = ui.dashboard(
 )
 ```
 
-Adding, changing or removing a key on a row, column or stack changes the identity of the panels inside it, so they open as new panels.
+Adding, changing or removing a key on a row, column or stack changes the identity of the keyed panels inside it, so they open as new panels.
 
 > [!NOTE]
 > A keyed panel that your code stops rendering is removed from the saved layout. If it's rendered again later, it opens as a new panel.
