@@ -16,6 +16,7 @@ def row(
         *children: Elements to render in the row.
         height: The percent height of the row relative to other children of its parent. If not provided, the row will be sized automatically.
         key: A unique identifier used by React to render elements in a list.
+            Also part of the identity of every keyed panel inside the row.
 
     Returns:
         The rendered row element.

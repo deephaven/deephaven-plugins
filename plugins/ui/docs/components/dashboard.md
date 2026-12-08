@@ -495,6 +495,57 @@ def multiwave():
 dash_complex_state = ui.dashboard(multiwave())
 ```
 
+## Keep panels in place with keys
+
+When a user rearranges a dashboard, the layout and each panel's state are saved. When the dashboard is reopened, panels without a `key` are matched to the saved layout by their order. If your code then inserts, removes or reorders panels, every panel after the change takes the place of the one before it, so a tab can show another panel's content.
+
+Give each panel a `key` that stays the same between runs, and it keeps its own place and state wherever it moves in your code.
+
+```python
+from deephaven import ui
+
+symbols = ["AAPL", "GOOG", "MSFT"]
+
+dash_keyed_panels = ui.dashboard(
+    ui.stack(*[ui.panel(f"{sym} details", title=sym, key=sym) for sym in symbols])
+)
+```
+
+If you later add `"AMZN"` to the start of `symbols`, the `AAPL`, `GOOG` and `MSFT` panels keep their saved places, and `AMZN` opens as a new tab.
+
+### Choosing keys
+
+1. Put the `key` on the `ui.panel` itself. A `key` on a component that returns a panel doesn't identify the panel.
+2. Use a value from your data, like an ID or a symbol. Don't use a list index, or a title that can change, since a panel whose key changes opens as a new panel.
+3. Keys must be unique within a dashboard. If two panels have the same key, the second opens as a new panel and a warning is logged in the browser console. A nested dashboard has its own keys, so it can reuse keys from its parent.
+4. Add keys to every panel in the dashboard in one change. The first time a dashboard with keys is reopened, panels are matched by order, then their keys are saved.
+
+### Keys on rows, columns and stacks
+
+Keys on `ui.row`, `ui.column` and `ui.stack` are optional. If you add one, it becomes part of the identity of every keyed panel inside it. This lets panels in different stacks share a key:
+
+```python
+from deephaven import ui
+
+dash_keyed_stacks = ui.dashboard(
+    ui.row(
+        ui.stack(
+            ui.panel("Left summary", title="Summary", key="summary"),
+            key="left",
+        ),
+        ui.stack(
+            ui.panel("Right summary", title="Summary", key="summary"),
+            key="right",
+        ),
+    )
+)
+```
+
+Adding, changing or removing a key on a row, column or stack changes the identity of the keyed panels inside it, so they open as new panels.
+
+> [!NOTE]
+> A keyed panel that your code stops rendering is removed from the saved layout. If it's rendered again later, it opens as a new panel.
+
 ## API Reference
 
 ```{eval-rst}
