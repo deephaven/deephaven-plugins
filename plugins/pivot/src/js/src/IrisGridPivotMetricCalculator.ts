@@ -347,9 +347,9 @@ class IrisGridPivotMetricCalculator extends IrisGridMetricCalculator {
   }
 
   /**
-   * Anchor the advanced filter menu for columnBy sources to the right edge of
-   * the source filter box when the filter bar is shown, otherwise to the
-   * key column group header.
+   * Anchor the advanced filter menu for columnBy sources to the key column
+   * group header when the filter bar is hidden. With the filter bar shown, the
+   * base implementation anchors to the button placed by getFilterInputCoordinates.
    * @param index The visible index of the column
    * @param state The current IrisGridMetricState
    * @param metrics The grid metrics
@@ -360,34 +360,13 @@ class IrisGridPivotMetricCalculator extends IrisGridMetricCalculator {
     state: IrisGridPivotMetricState,
     metrics: PivotGridMetrics
   ): { x: number; y: number; width: number; height: number } | null {
-    if (index >= 0) {
+    const { model, isFilterBarShown, theme } = state;
+    if (index >= 0 || isFilterBarShown) {
       return super.getAdvancedFilterMenuCoordinates(index, state, metrics);
     }
 
-    const { model, isFilterBarShown, theme } = state;
     if (!isIrisGridPivotModel(model)) {
       return null;
-    }
-
-    if (isFilterBarShown) {
-      const filterCoords = this.getFilterInputCoordinates(
-        index,
-        state,
-        metrics
-      );
-      if (filterCoords == null) {
-        return null;
-      }
-      const { x, y, width, height } = filterCoords;
-      return {
-        x:
-          x +
-          width -
-          IrisGridMetricCalculator.ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
-        y,
-        width: IrisGridMetricCalculator.ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
-        height,
-      };
     }
 
     const depth = -index;
