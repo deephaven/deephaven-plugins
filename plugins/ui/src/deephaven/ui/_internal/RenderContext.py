@@ -396,8 +396,6 @@ class RenderContext:
 
     def __del__(self):
         logger.debug("Deleting context")
-        for scope in self._collected_scopes:
-            scope.release()
         if self._is_mounted:
             self.unmount()
 
@@ -920,7 +918,8 @@ class RenderContext:
 
     def unmount(self) -> None:
         """
-        Unmount this context. This will unmount all child contexts, call all unmount listeners, and clear the state.
+        Unmount this context. This will unmount all child contexts, call all unmount listeners, clear the state,
+        and release the liveness scopes it owns so objects created while rendering can be freed.
         """
         self._assert_mounted()
 
@@ -931,8 +930,14 @@ class RenderContext:
             self._reset()
         finally:
             self._hook_index = _READY_TO_OPEN
-            self._collected_scopes.clear()
+            scopes = self._collected_scopes
+            self._collected_scopes = set()
             self._collected_effects.clear()
+            for scope in scopes:
+                try:
+                    scope.release()
+                except Exception:
+                    logger.exception("Error releasing liveness scope on unmount")
 
     @property
     def cache(self) -> Any:
