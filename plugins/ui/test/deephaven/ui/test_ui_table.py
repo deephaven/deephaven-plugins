@@ -1166,6 +1166,23 @@ class UITableTestCase(BaseTestCase):
         self.assertEqual(merged["value"], 1)
         self.assertEqual(merged["extra"], 2)
 
+    def test_context_menu_action_data_is_dict(self):
+        import json
+        from deephaven.ui.components.table import _wrap_context_menu_item
+
+        # Documented as a dict, so user actions may type-check or serialize it.
+        captured: list = []
+        wrapped = _wrap_context_menu_item(
+            {"title": "Act", "action": captured.append}, self.source
+        )
+
+        wrapped["action"]({"value": 1, "selected_ranges": []})
+        data = captured[0]
+
+        self.assertIsInstance(data, dict)
+        # Serializing must not resolve selected_rows, which is not JSON serializable.
+        self.assertEqual(json.loads(json.dumps(data)), {"value": 1})
+
     def test_oversized_selection_ignored_by_callback(self):
         from deephaven import empty_table
         from deephaven.ui.components.table import (
