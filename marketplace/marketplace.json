@@ -195,6 +195,32 @@
         "url": "https://pypi.org/project/deephaven-plugin-speed-reader/"
       },
       "tags": ["ui", "python"]
+    },
+    {
+      "name": "Query Graph",
+      "description": "A live map of how your tables derive from each other and what each update graph operation costs, built from Deephaven's own performance logs.",
+      "author": "mofojed",
+      "repo": "https://github.com/mofojed/deephaven-live-plugins/tree/main/plugins/query-graph",
+      "image": "/marketplace/images/query-graph.png",
+      "registry": {
+        "kind": "pypi",
+        "package": "deephaven-plugin-query-graph",
+        "url": "https://pypi.org/project/deephaven-plugin-query-graph/"
+      },
+      "tags": ["performance", "tooling", "python"]
+    },
+    {
+      "name": "Tick Heatmap",
+      "description": "Adds a Tick Heatmap to every grid's Table Options menu that highlights cells as they tick, colors numbers green or red as they move up or down, and shows table and column update rates.",
+      "author": "mofojed",
+      "repo": "https://github.com/mofojed/deephaven-live-plugins/tree/main/plugins/tick-heatmap",
+      "image": "/marketplace/images/tick-heatmap.png",
+      "registry": {
+        "kind": "pypi",
+        "package": "deephaven-plugin-tick-heatmap",
+        "url": "https://pypi.org/project/deephaven-plugin-tick-heatmap/"
+      },
+      "tags": ["tables", "tooling"]
     }
   ]
 }
