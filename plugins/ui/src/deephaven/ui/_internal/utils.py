@@ -1147,6 +1147,10 @@ class LazyDict(Dict[str, Any]):
     def get(self, key: str, default: Any = None) -> Any:
         return self[key] if key in self else default
 
+    def clear(self) -> None:
+        super().clear()
+        self._lazy.clear()
+
     def pop(self, key: str, *default: Any) -> Any:
         if self._is_lazy(key):
             value = self._lazy[key]()

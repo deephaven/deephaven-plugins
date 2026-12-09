@@ -712,6 +712,17 @@ class UtilsTest(BaseTestCase):
         self.assertNotIn("lazy", data)
         factory.assert_not_called()
 
+    def test_lazy_dict_clear_removes_lazy_keys(self):
+        factory = Mock()
+        data = LazyDict({"value": 1}, {"lazy": factory})
+
+        data.clear()
+
+        self.assertNotIn("lazy", data)
+        self.assertIsNone(data.get("lazy"))
+        self.assertEqual(data, {})
+        factory.assert_not_called()
+
     def test_lazy_dict_failed_factory_stays_lazy(self):
         reads = (
             lambda d: d["lazy"],
