@@ -10,7 +10,8 @@ import type {
 } from './IrisGridPivotTypes';
 
 const { createMockProxy } = TestUtils;
-const { ADVANCED_FILTER_MENU_ANCHOR_WIDTH } = IrisGridMetricCalculator;
+const { ADVANCED_FILTER_BUTTON_WIDTH, ADVANCED_FILTER_BUTTON_HEIGHT } =
+  IrisGridMetricCalculator;
 
 const COLUMN_HEADER_HEIGHT = 40;
 const FILTER_BAR_HEIGHT = 30;
@@ -103,25 +104,21 @@ describe('IrisGridPivotMetricCalculator', () => {
   });
 
   describe('getAdvancedFilterMenuCoordinates', () => {
-    it('anchors to the right edge of the source filter box when the filter bar is shown', () => {
+    it('anchors to the advanced filter button of the source filter box when the filter bar is shown', () => {
       const state = makeState(true);
-      const filterCoords = calculator.getFilterInputCoordinates(
+      const buttonCoords = calculator.getAdvancedFilterButtonCoordinates(
         -1,
         state,
         metrics
       );
-      expect(filterCoords).not.toBeNull();
+      expect(buttonCoords).not.toBeNull();
 
       expect(
         calculator.getAdvancedFilterMenuCoordinates(-1, state, metrics)
       ).toEqual({
-        x:
-          filterCoords!.x +
-          filterCoords!.width -
-          ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
-        y: filterCoords!.y,
-        width: ADVANCED_FILTER_MENU_ANCHOR_WIDTH,
-        height: filterCoords!.height,
+        ...buttonCoords,
+        width: ADVANCED_FILTER_BUTTON_WIDTH,
+        height: ADVANCED_FILTER_BUTTON_HEIGHT,
       });
     });
 
