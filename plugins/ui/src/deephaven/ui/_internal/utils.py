@@ -1095,3 +1095,63 @@ def dict_shallow_equal(dict1: Mapping[str, Any], dict2: Mapping[str, Any]) -> bo
         if not shallow_equal(dict1[key], dict2[key]):
             return False
     return True
+
+
+class LazyDict(Dict[str, Any]):
+    """A ``dict`` whose lazy keys are computed by a factory on first access.
+
+    A real ``dict`` subclass so it passes ``isinstance(d, dict)`` checks and
+    serializes with ``json``. Lazy keys report as present (``key in d``) and are
+    resolved by ``d[key]``, ``get``, ``pop`` and ``setdefault``; the result is
+    cached. ``keys()``, ``values()``, ``items()``, iteration, unpacking, equality and
+    serialization only include a lazy key once it has been resolved, since listing it
+    would force the work this class exists to avoid.
+    """
+
+    def __init__(
+        self,
+        data: Mapping[str, Any] | None = None,
+        lazy: Mapping[str, Callable[[], Any]] | None = None,
+    ) -> None:
+        """
+        Args:
+            data: The eagerly available items.
+            lazy: Factories for the lazy keys, each called at most once on first access.
+        """
+        super().__init__(data or {})
+        self._lazy = dict(lazy or {})
+
+    def _is_lazy(self, key: object) -> bool:
+        return key in self._lazy and not super().__contains__(key)
+
+    def __missing__(self, key: str) -> Any:
+        if not self._is_lazy(key):
+            raise KeyError(key)
+        value = self._lazy.pop(key)()
+        self[key] = value
+        return value
+
+    def __contains__(self, key: object) -> bool:
+        return super().__contains__(key) or self._is_lazy(key)
+
+    def __delitem__(self, key: str) -> None:
+        if self._is_lazy(key):
+            del self._lazy[key]
+            return
+        super().__delitem__(key)
+        self._lazy.pop(key, None)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return self[key] if key in self else default
+
+    def pop(self, key: str, *default: Any) -> Any:
+        if self._is_lazy(key):
+            return self._lazy.pop(key)()
+        self._lazy.pop(key, None)
+        return super().pop(key, *default)
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        return self[key] if key in self else super().setdefault(key, default)
+
+    def copy(self) -> LazyDict:
+        return LazyDict(self, self._lazy)
