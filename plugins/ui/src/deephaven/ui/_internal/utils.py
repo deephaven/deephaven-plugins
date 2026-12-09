@@ -1116,7 +1116,9 @@ class LazyDict(Dict[str, Any]):
         """
         Args:
             data: The eagerly available items.
-            lazy: Factories for the lazy keys, each called at most once on first access.
+            lazy: Factories for the lazy keys. A factory runs on first access and is
+                discarded once it returns; if it raises, the key stays lazy and the
+                next access calls it again.
         """
         super().__init__(data or {})
         self._lazy = dict(lazy or {})
@@ -1127,8 +1129,9 @@ class LazyDict(Dict[str, Any]):
     def __missing__(self, key: str) -> Any:
         if not self._is_lazy(key):
             raise KeyError(key)
-        value = self._lazy.pop(key)()
+        value = self._lazy[key]()
         self[key] = value
+        del self._lazy[key]
         return value
 
     def __contains__(self, key: object) -> bool:
@@ -1146,7 +1149,9 @@ class LazyDict(Dict[str, Any]):
 
     def pop(self, key: str, *default: Any) -> Any:
         if self._is_lazy(key):
-            return self._lazy.pop(key)()
+            value = self._lazy[key]()
+            del self._lazy[key]
+            return value
         self._lazy.pop(key, None)
         return super().pop(key, *default)
 

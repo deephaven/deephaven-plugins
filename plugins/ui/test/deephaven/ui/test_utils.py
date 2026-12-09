@@ -712,6 +712,21 @@ class UtilsTest(BaseTestCase):
         self.assertNotIn("lazy", data)
         factory.assert_not_called()
 
+    def test_lazy_dict_failed_factory_stays_lazy(self):
+        reads = (
+            lambda d: d["lazy"],
+            lambda d: d.get("lazy"),
+            lambda d: d.pop("lazy"),
+        )
+        for read in reads:
+            factory = Mock(side_effect=[ValueError("too many rows"), "resolved"])
+            data = LazyDict({}, {"lazy": factory})
+
+            with self.assertRaisesRegex(ValueError, "too many rows"):
+                read(data)
+            self.assertIn("lazy", data)
+            self.assertEqual(read(data), "resolved")
+
     def test_lazy_dict_missing_key(self):
         data = LazyDict({"value": 1})
 
