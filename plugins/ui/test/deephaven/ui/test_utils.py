@@ -700,6 +700,17 @@ class UtilsTest(BaseTestCase):
         factory.assert_not_called()
         self.assertEqual(copied["lazy"], "resolved")
 
+    def test_lazy_dict_copy_module_does_not_share_lazy_keys(self):
+        import copy
+
+        original = LazyDict({"value": 1}, {"lazy": Mock(return_value="resolved")})
+        copied = copy.copy(original)
+
+        self.assertEqual(copied["lazy"], "resolved")
+        # A shared factory would be consumed by the copy's read, so the original's
+        # read would raise KeyError instead of resolving on its own.
+        self.assertEqual(original["lazy"], "resolved")
+
     def test_lazy_dict_pop_and_del_remove_lazy_key(self):
         data = LazyDict({}, {"lazy": Mock(return_value="resolved")})
         self.assertEqual(data.pop("lazy"), "resolved")

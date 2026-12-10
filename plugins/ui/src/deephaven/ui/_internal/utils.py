@@ -1164,3 +1164,6 @@ class LazyDict(Dict[str, Any]):
 
     def copy(self) -> LazyDict:
         return LazyDict(self, self._lazy)
+
+    def __copy__(self) -> LazyDict:
+        return self.copy()
