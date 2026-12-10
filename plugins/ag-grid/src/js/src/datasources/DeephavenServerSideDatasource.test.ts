@@ -8,6 +8,7 @@ import {
   type ViewSubscriptionParams,
 } from 'ag-grid-community';
 import { TREE_COLUMN_ID } from '../utils/AgGridRenderUtils';
+import { LongAggregateValue, NULL_GROUP_KEY } from '../utils/AgGridGroupValues';
 import {
   DeephavenServerSideDatasource,
   GROUP_VALUE_KEY,
@@ -53,7 +54,33 @@ function createColumn(name: string) {
   };
 }
 
-type MockTable = ReturnType<typeof createTable>;
+type MockColumn = ReturnType<typeof createColumn>;
+
+interface MockTable {
+  rows: Row[];
+  size: number;
+  columns: MockColumn[];
+  /** Copies made of this table */
+  copies: MockTable[];
+  findColumn: (name: string) => MockColumn;
+  applyFilter: jest.Mock;
+  applySort: jest.Mock;
+  close: jest.Mock;
+  copy: jest.Mock<Promise<MockTable>, []>;
+  getTotalsTable: jest.Mock<Promise<MockTable>, [MockTotalsTableConfig]>;
+  selectDistinct: jest.Mock<Promise<MockTable>, []>;
+  createSnapshot: jest.Mock;
+  subscription: {
+    addEventListener: jest.Mock;
+    update: jest.Mock;
+    close: jest.Mock;
+  };
+  createViewportSubscription: jest.Mock;
+  addEventListener: jest.Mock;
+  /** Send streamed rows from the viewport subscription */
+  sendViewportRows: (offset: number, rows: Row[]) => void;
+  setSize: (size: number) => void;
+}
 
 /**
  * Create a mock table with the given rows. Derived tables are created with `derive`,
@@ -66,15 +93,15 @@ function createTable(
     totals?: (config: MockTotalsTableConfig) => MockTable;
     distinct?: () => MockTable;
   } = {}
-) {
+): MockTable {
   const listeners: Record<string, ((event: unknown) => void)[]> = {};
   const subscriptionListeners: Record<string, (event: unknown) => void> = {};
   const columns = columnNames.map(createColumn);
-  const table = {
+  const table: MockTable = {
     rows,
     size: rows.length,
     columns,
-    copies: [] as MockTable[],
+    copies: [],
     findColumn: (name: string) => {
       const column = columns.find(c => c.name === name);
       if (column == null) throw new Error(`No column ${name}`);
@@ -118,7 +145,6 @@ function createTable(
       listeners[name] = [...(listeners[name] ?? []), fn];
       return jest.fn();
     }),
-    /** Send streamed rows from the viewport subscription */
     sendViewportRows(offset: number, newRows: Row[]) {
       subscriptionListeners.updated?.({
         detail: {
@@ -300,11 +326,12 @@ describe('DeephavenServerSideDatasource', () => {
     ]);
   });
 
-  it('converts long aggregates to numbers so AG Grid formats them', async () => {
-    const totals = createTable(
-      [{ Sym: 'A', X: { asNumber: () => 1617 } }],
-      ['Sym', 'X']
-    );
+  it('wraps long aggregates so AG Grid formats them without losing precision', async () => {
+    const sum = {
+      asNumber: () => 9007199254740992,
+      toString: () => '9007199254740993',
+    };
+    const totals = createTable([{ Sym: 'A', X: sum }], ['Sym', 'X']);
     const table = createTable([], ['Sym', 'X'], { totals: () => totals });
     const datasource = new DeephavenServerSideDatasource(
       dh,
@@ -313,7 +340,12 @@ describe('DeephavenServerSideDatasource', () => {
 
     const { rowData } = await getRows(datasource, api, groupedRequest);
 
-    expect(rowData[0].X).toBe(1617);
+    const value = rowData[0].X as LongAggregateValue;
+    expect(value).toBeInstanceOf(LongAggregateValue);
+    // AG Grid passes `value` to the formatter
+    expect(value.value).toBe(sum);
+    expect(String(value)).toBe('9007199254740993');
+    expect(Number(value) > 0).toBe(true);
   });
 
   it('loads group rows from the distinct values when nothing is aggregated', async () => {
@@ -516,7 +548,8 @@ describe('DeephavenServerSideDatasource', () => {
       offset: 0,
       count: 2,
       totalCount: 2,
-      getKeys: (r: number) => [`Key${r}`],
+      // A group named `totals` must not clash with the totals row
+      getKeys: (r: number) => [r === 0 ? 'totals' : `Key${r}`],
       getDepth: () => 1,
       hasChildren: () => false,
       isExpanded: () => false,
@@ -536,9 +569,9 @@ describe('DeephavenServerSideDatasource', () => {
     const { rowData, rowCount } = await promise;
     expect(rowCount).toBe(3);
     expect(rowData.map(row => row[ROW_ID_KEY])).toEqual([
-      '["pivot:Key0"]',
-      '["pivot:Key1"]',
       '["pivot:totals"]',
+      '["pivot:Key1"]',
+      '["pivotTotals"]',
     ]);
     const [pivotColumns] = api.setPivotResultColumns.mock.calls[0];
     expect(pivotColumns[0].colId).toBe(TREE_COLUMN_ID);
@@ -554,7 +587,7 @@ describe('DeephavenServerSideDatasource', () => {
 
     const { rowData } = await getRows(datasource, api, groupedRequest);
     expect(rowData[0]).toMatchObject({
-      Sym: '',
+      Sym: NULL_GROUP_KEY,
       [GROUP_VALUE_KEY]: null,
       [ROW_ID_KEY]: '["g:null"]',
     });
@@ -612,5 +645,32 @@ describe('DeephavenServerSideDatasource', () => {
 
     expect(table.copies[0].close).toHaveBeenCalled();
     expect(table.close).not.toHaveBeenCalled();
+  });
+
+  it('keeps null groups apart from empty string groups in AG Grid routes', () => {
+    // AG Grid finds groups by their key with loose equality
+    // eslint-disable-next-line eqeqeq
+    expect(NULL_GROUP_KEY == ('' as unknown)).toBe(false);
+    expect(`${NULL_GROUP_KEY}`).toBe('');
+  });
+
+  it('stops listening to the grid when destroyed', async () => {
+    const table = createTable([{ X: 1 }], ['X']);
+    const datasource = new DeephavenServerSideDatasource(
+      dh,
+      table as unknown as DhType.Table
+    );
+    await getRows(datasource, api, makeRequest());
+
+    datasource.destroy();
+
+    expect(api.removeEventListener).toHaveBeenCalledWith(
+      'rowGroupOpened',
+      expect.any(Function)
+    );
+    expect(api.removeEventListener).toHaveBeenCalledWith(
+      'columnGroupOpened',
+      expect.any(Function)
+    );
   });
 });

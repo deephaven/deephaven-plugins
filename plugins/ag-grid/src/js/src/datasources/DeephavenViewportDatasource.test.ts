@@ -175,4 +175,18 @@ describe('DeephavenViewportDatasource', () => {
       expect(lastRow).toBeGreaterThanOrEqual(firstRow);
     });
   });
+
+  it('stops listening to the table but does not close it when destroyed', () => {
+    datasource.destroy();
+
+    expect(table.removeEventListener).toHaveBeenCalledWith(
+      'updated',
+      expect.any(Function)
+    );
+    expect(table.removeEventListener).toHaveBeenCalledWith(
+      'disconnect',
+      expect.any(Function)
+    );
+    expect(table.close).not.toHaveBeenCalled();
+  });
 });

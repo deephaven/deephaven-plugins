@@ -32,6 +32,7 @@ import {
   isTreeTable,
   type SingleRowData,
 } from '../utils/AgGridTableUtils';
+import { LongAggregateValue, NULL_GROUP_KEY } from '../utils/AgGridGroupValues';
 import {
   extractSnapshotRow,
   extractTotalsRow,
@@ -62,7 +63,8 @@ export const ROW_POSITION_KEY = '__dhRowPosition__';
 /** Key in the row data of a group row holding the value of its group */
 export const GROUP_VALUE_KEY = '__dhGroupValue__';
 
-const PIVOT_TOTALS_ROW_KEY = 'pivot:totals';
+/** Key of the pivot totals row, outside the `pivot:` keys of the pivot rows */
+const PIVOT_TOTALS_ROW_KEY = 'pivotTotals';
 
 /** Number of rows to load when AG Grid doesn't specify the end row */
 const DEFAULT_BLOCK_SIZE = 100;
@@ -193,19 +195,10 @@ export class DeephavenServerSideDatasource
   }
 
   setGridApi(gridApi: GridApi): void {
-    if (this.gridApi === gridApi) {
+    if (this.gridApi === gridApi || this.isDestroyed) {
       return;
     }
-    if (this.gridApi != null && !this.gridApi.isDestroyed()) {
-      this.gridApi.removeEventListener(
-        'columnGroupOpened',
-        this.handleColumnGroupOpened
-      );
-      this.gridApi.removeEventListener(
-        'rowGroupOpened',
-        this.handleRowGroupOpened
-      );
-    }
+    this.removeGridListeners();
     this.gridApi = gridApi;
     gridApi.addEventListener('columnGroupOpened', this.handleColumnGroupOpened);
     gridApi.addEventListener('rowGroupOpened', this.handleRowGroupOpened);
@@ -275,6 +268,23 @@ export class DeephavenServerSideDatasource
     this.refreshTimeouts.forEach(timeout => clearTimeout(timeout));
     this.refreshTimeouts.clear();
     this.closeStores(() => true);
+    // The grid may be kept with a new datasource, so stop listening to it
+    this.removeGridListeners();
+    this.gridApi = null;
+  }
+
+  private removeGridListeners(): void {
+    if (this.gridApi == null || this.gridApi.isDestroyed()) {
+      return;
+    }
+    this.gridApi.removeEventListener(
+      'columnGroupOpened',
+      this.handleColumnGroupOpened
+    );
+    this.gridApi.removeEventListener(
+      'rowGroupOpened',
+      this.handleRowGroupOpened
+    );
   }
 
   /**
@@ -426,8 +436,7 @@ export class DeephavenServerSideDatasource
             this.getSortModelForTable(groupTable, sortModel, groupColumn)
           )
         );
-        // AG Grid only formats numeric aggregates on group rows if they're numbers, and long
-        // values are wrapped. First and last keep their wrapped values, which may be dates.
+        // First and last keep their values, which may be dates, and AG Grid formats them directly
         const numericAggregates = aggregatedColumns
           .filter(({ aggFunc }) => aggFunc !== 'first' && aggFunc !== 'last')
           .map(({ colId }) => colId);
@@ -440,16 +449,15 @@ export class DeephavenServerSideDatasource
             numericAggregates.forEach(colId => {
               const value = data[colId];
               if (isLongWrapper(value)) {
-                data[colId] = value.asNumber();
+                data[colId] = new LongAggregateValue(value);
               }
             });
             const groupValue = data[groupColumn];
             data[ROW_ID_KEY] = toRowId(path, toGroupRowKey(groupValue));
             data[ROW_POSITION_KEY] = position;
             data[GROUP_VALUE_KEY] = groupValue;
-            // AG Grid can't expand groups with a null key
             if (groupValue == null) {
-              data[groupColumn] = '';
+              data[groupColumn] = NULL_GROUP_KEY;
             }
             return data;
           },

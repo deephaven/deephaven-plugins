@@ -4,6 +4,7 @@ import {
 } from 'ag-grid-community';
 import { type Formatter, TableUtils } from '@deephaven/jsapi-utils';
 import AgGridFormatter from './AgGridFormatter';
+import { NULL_GROUP_KEY } from './AgGridGroupValues';
 import { AgGridCellColors } from './AgGridColors';
 
 describe('AgGridFormatter', () => {
@@ -44,7 +45,7 @@ describe('AgGridFormatter', () => {
   });
 
   describe('cellDataTypeDefinitions', () => {
-    it('formats the blank key of a null group without the Deephaven formatter', () => {
+    it('formats the key of a null group as blank without the Deephaven formatter', () => {
       const formatter = {
         getFormattedString: jest.fn(() => '1,234'),
       } as unknown as Formatter;
@@ -56,7 +57,7 @@ describe('AgGridFormatter', () => {
           colDef: { field: 'N' },
         } as ValueFormatterParams);
 
-      expect(format('')).toBe('');
+      expect(format(NULL_GROUP_KEY)).toBe('');
       expect(formatter.getFormattedString).not.toHaveBeenCalled();
       expect(format(1234)).toBe('1,234');
     });

@@ -125,7 +125,11 @@ function AgGridViewInternal({
     [dh, table, isServerSide]
   );
 
-  const context = useMemo(() => ({ datasource }), [datasource]);
+  const agGridContext = agGridProps?.context;
+  const context = useMemo(
+    () => ({ ...agGridContext, datasource }),
+    [agGridContext, datasource]
+  );
 
   // Create the formatter used to format cell values, currently just a
   // wrapper around jsapi-utils Formatter, but more functionality could be added.

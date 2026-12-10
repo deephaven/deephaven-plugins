@@ -5,6 +5,7 @@ import {
 } from 'ag-grid-community';
 import { type Formatter, TableUtils } from '@deephaven/jsapi-utils';
 import { AgGridCellColors } from './AgGridColors';
+import { NULL_GROUP_KEY } from './AgGridGroupValues';
 
 export class AgGridFormatter {
   private formatter: Formatter;
@@ -25,8 +26,7 @@ export class AgGridFormatter {
     columnType: string,
     columnName?: string
   ): string {
-    // Group rows of null values have a blank key, as AG Grid can't group by null
-    if (value === '') {
+    if (value === NULL_GROUP_KEY) {
       return '';
     }
     return this.formatter.getFormattedString(value, columnType, columnName);

@@ -174,14 +174,14 @@ test('Grid restores rows after clearing a filter that returned zero rows', async
   await filterPopup.getByRole('button', { name: 'Apply' }).click();
 
   // Wait for the grid to show no rows
-  await expect(rows).toHaveCount(0, { timeout: 5000 });
+  await expect(rows).toHaveCount(0);
 
   // Re-open the filter popup and click Reset to clear the filter
   await openFilterPopup(page, xHeader);
   await filterPopup.getByRole('button', { name: 'Reset' }).click();
 
   // Rows should be restored
-  await expect(rows.first()).toBeVisible({ timeout: 5000 });
+  await expect(rows.first()).toBeVisible();
   const restoredRowCount = await rows.count();
   expect(restoredRowCount).toBeGreaterThan(0);
 });
@@ -209,7 +209,7 @@ test('Text filters are case-insensitive by default', async ({ page }) => {
   const filterInput = filterPopup.getByLabel('Filter Value');
   await filterInput.fill('apple');
   await filterPopup.getByRole('button', { name: 'Apply' }).click();
-  await expect(rows).toHaveCount(3, { timeout: 5000 });
+  await expect(rows).toHaveCount(3);
 
   // Change to a "Starts with" filter - should match "Banana" and "banana"
   await openFilterPopup(page, fruitHeader);
@@ -218,7 +218,7 @@ test('Text filters are case-insensitive by default', async ({ page }) => {
   await page.getByRole('option', { name: 'Begins with', exact: true }).click();
   await filterInput.first().fill('ban');
   await filterPopup.getByRole('button', { name: 'Apply' }).click();
-  await expect(rows).toHaveCount(2, { timeout: 5000 });
+  await expect(rows).toHaveCount(2);
 });
 
 test('Text filters are case-sensitive when caseSensitive is set in column_defs', async ({
@@ -246,7 +246,7 @@ test('Text filters are case-sensitive when caseSensitive is set in column_defs',
   const filterInput = filterPopup.getByLabel('Filter Value');
   await filterInput.fill('apple');
   await filterPopup.getByRole('button', { name: 'Apply' }).click();
-  await expect(rows).toHaveCount(1, { timeout: 5000 });
+  await expect(rows).toHaveCount(1);
 
   // Change to a "Begins with" filter - should only match the lowercase "banana"
   await openFilterPopup(page, fruitHeader);
@@ -255,5 +255,5 @@ test('Text filters are case-sensitive when caseSensitive is set in column_defs',
   await page.getByRole('option', { name: 'Begins with', exact: true }).click();
   await filterInput.first().fill('ban');
   await filterPopup.getByRole('button', { name: 'Apply' }).click();
-  await expect(rows).toHaveCount(1, { timeout: 5000 });
+  await expect(rows).toHaveCount(1);
 });

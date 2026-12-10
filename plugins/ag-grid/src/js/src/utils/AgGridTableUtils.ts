@@ -15,6 +15,7 @@ export type SingleRowData = { [columnKey: string]: unknown };
 export type AgGridViewportRowData = { [rowIndex: number]: SingleRowData };
 
 export const TREE_NODE_KEY = '__dhTreeNodeKey__';
+
 export type TreeNode = {
   hasChildren: boolean;
   isExpanded: boolean;

@@ -1,6 +1,7 @@
 import type { dh as DhType } from '@deephaven/jsapi-types';
 import { type SingleRowData } from '../utils/AgGridTableUtils';
 import {
+  type SnapshotTable,
   type StoreListener,
   type ViewportTableAdapter,
   type ViewportUpdate,
@@ -143,7 +144,11 @@ describe('SnapshotStore', () => {
       size,
       columns,
       createSnapshot: jest.fn(
-        async ({ rows: { first, last } }: { rows: DhType.SimpleRange }) => ({
+        async ({
+          rows: { first, last },
+        }: {
+          rows: DhType.SimpleRange;
+        }): Promise<{ rows: { get: () => number }[] }> => ({
           rows: Array.from(
             { length: Math.max(0, Math.min(last, table.size - 1) - first + 1) },
             (_, i) => ({ get: () => first + i })
@@ -157,7 +162,13 @@ describe('SnapshotStore', () => {
       }),
       close: jest.fn(),
     };
-    return { table, subscription, listeners, subscriptionListeners };
+    return {
+      table,
+      snapshotTable: table as unknown as SnapshotTable,
+      subscription,
+      listeners,
+      subscriptionListeners,
+    };
   }
 
   const createRow = (
@@ -170,8 +181,14 @@ describe('SnapshotStore', () => {
   });
 
   it('loads blocks with snapshots', async () => {
-    const { table } = createTable(150);
-    const store = new SnapshotStore(dh, table, [], createRow, createListener());
+    const { table, snapshotTable } = createTable(150);
+    const store = new SnapshotStore(
+      dh,
+      snapshotTable,
+      [],
+      createRow,
+      createListener()
+    );
 
     const result = await store.getRows(100, 200);
 
@@ -185,9 +202,10 @@ describe('SnapshotStore', () => {
   });
 
   it('streams the subscribed rows with a viewport subscription', () => {
-    const { table, subscription, subscriptionListeners } = createTable(150);
+    const { table, snapshotTable, subscription, subscriptionListeners } =
+      createTable(150);
     const listener = createListener();
-    const store = new SnapshotStore(dh, table, [], createRow, listener);
+    const store = new SnapshotStore(dh, snapshotTable, [], createRow, listener);
 
     store.setSubscribedRange({ first: 10, last: 20 });
     expect(table.createViewportSubscription).toHaveBeenCalledWith({
@@ -213,10 +231,16 @@ describe('SnapshotStore', () => {
   });
 
   it('reports size changes and closes the tables it owns', () => {
-    const { table, listeners } = createTable(150);
+    const { table, snapshotTable, listeners } = createTable(150);
     const owned = { close: jest.fn() };
     const listener = createListener();
-    const store = new SnapshotStore(dh, table, [owned], createRow, listener);
+    const store = new SnapshotStore(
+      dh,
+      snapshotTable,
+      [owned],
+      createRow,
+      listener
+    );
 
     table.size = 160;
     listeners.sizechanged({});
