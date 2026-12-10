@@ -85,6 +85,8 @@ TableSortMapping = Mapping[str, Any]
 TableSortLike = Union[ColumnName, TableSort, TableSortMapping]
 QuickFiltersChangeCallback = Callable[[dict[ColumnName, QuickFilterExpression]], None]
 SortsChangeCallback = Callable[[list[TableSortMapping]], None]
+# Context menu data as sent by the client, before _add_selected_rows enriches it.
+_RawContextMenuData = Mapping[str, Any]
 
 
 @dataclass
@@ -457,7 +459,7 @@ def _resolve_keyed_selection(
 
 
 def _add_selected_rows(
-    data: Mapping[str, Any], tbl: TableLike | UriElement
+    data: _RawContextMenuData, tbl: TableLike | UriElement
 ) -> ContextMenuActionParams:
     """Enrich a context menu callback data dict with a ``selected_rows`` Table.
 
@@ -569,7 +571,7 @@ def _wrap_context_menu_item(
     if callable(item):
 
         def wrapped_generator(
-            data: Mapping[str, Any]
+            data: _RawContextMenuData,
         ) -> ContextMenuItem | list[ContextMenuItem] | None:
             result = item(_add_selected_rows(data, tbl))
             if isinstance(result, list):
@@ -580,9 +582,12 @@ def _wrap_context_menu_item(
     elif isinstance(item, dict):
         wrapped = item.copy()
         if "action" in wrapped and callable(wrapped["action"]):
-            wrapped["action"] = lambda data, _a=wrapped["action"]: _a(
-                _add_selected_rows(data, tbl)
-            )
+            action = wrapped["action"]
+
+            def wrapped_action(data: _RawContextMenuData) -> None:
+                action(_add_selected_rows(data, tbl))
+
+            wrapped["action"] = wrapped_action
         if "actions" in wrapped and isinstance(wrapped["actions"], list):
             wrapped["actions"] = [
                 _wrap_context_menu_item(a, tbl) for a in wrapped["actions"]
