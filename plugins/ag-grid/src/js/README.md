@@ -65,15 +65,26 @@ function FormattedAgGridComponent({
 }
 ```
 
+### Row Model
+
+`AgGridView` uses AG Grid's [Server-Side Row Model](https://www.ag-grid.com/react-data-grid/server-side-model/) by default. Pass `rowModelType="viewport"` to use the [Viewport Row Model](https://www.ag-grid.com/react-data-grid/viewport/) instead:
+
+```tsx
+<AgGridView table={table} rowModelType="viewport" />
+```
+
 ## Advanced Usage
 
-You can import the datasource directly if you want to manipulate the `AgGridReact` component directly. Import the DeephavenViewportDatasource and use it with your AG Grid view:
+You can import the datasource directly if you want to manipulate the `AgGridReact` component directly. Import the `DeephavenServerSideDatasource` and use it with your AG Grid view. The datasource provides the `viewSubscription` that streams updates for the rows in view, and the row IDs it uses:
 
 ```tsx
 import React, { useMemo } from 'react';
 import { AgGridReact } from 'ag-grid-react';
 import type { dh as DhType } from '@deephaven/jsapi-types';
-import { DeephavenViewportDatasource } from '@deephaven/js-plugin-ag-grid';
+import {
+  DeephavenServerSideDatasource,
+  getServerSideRowId,
+} from '@deephaven/js-plugin-ag-grid';
 
 function DeephavenAgGridComponent({
   dh,
@@ -83,7 +94,7 @@ function DeephavenAgGridComponent({
   table: DhType.Table;
 }) {
   const datasource = useMemo(
-    () => new DeephavenViewportDatasource(dh, table),
+    () => new DeephavenServerSideDatasource(dh, table),
     [dh, table]
   );
   return (
@@ -92,25 +103,34 @@ function DeephavenAgGridComponent({
         // Set the API in the Grid when the grid is ready
         datasource.setGridApi(api);
       }}
-      rowModelType="viewport"
-      viewportDatasource={datasource}
+      rowModelType="serverSide"
+      serverSideDatasource={datasource}
+      viewSubscription={datasource.viewSubscription}
+      getRowId={getServerSideRowId}
+      // Closes the server tables of a group's rows when it's collapsed
+      purgeClosedRowNodes
       // ...other AG Grid properties
     />
   );
 }
 ```
 
+The `DeephavenViewportDatasource` works the same way with `rowModelType="viewport"` and `viewportDatasource={datasource}`.
+
+The datasources close the tables they create when the grid is destroyed, but not the table passed in. Close it when you no longer need it.
+
 ## Details
 
-The `DeephavenViewportDatasource` class is designed to work with AG Grid's [Viewport Row Model](https://www.ag-grid.com/react-data-grid/viewport/). It fetches data from a Deephaven table and provides it to the grid as needed. The datasource handles the logic for fetching rows based on the current viewport, which is defined by the first and last row indices.
+### Server-Side Row Model
 
-### Why Viewport Row Model?
+The `DeephavenServerSideDatasource` class is designed to work with AG Grid's [Server-Side Row Model](https://www.ag-grid.com/react-data-grid/server-side-model/). Each store, which holds the rows at the top level or the rows of an expanded group, loads blocks of rows with snapshots of a Deephaven table as you scroll. AG Grid's [View Subscription](https://www.ag-grid.com/react-data-grid/server-side-model-updating-view-subscription/) tells the datasource which loaded rows are in view, and the datasource subscribes to just those rows and applies their updates with transactions. When the rows in view move, or the number of rows changes, the store is refreshed.
 
-We use the Viewport Row Model for efficiency, to only fetch and subscribe to the viewport that's currently visible. This model is ideal for Deephaven's use case because:
+- **Tables** are sorted and filtered on the server. Grouping rows creates a totals table for each group level, grouped by the next group column and filtered by the values of the parent groups, with the value columns aggregated. The leaf rows are the filtered table.
+- **Tree tables and pivot tables** are already grouped by the server, which only provides one flattened viewport of their rows. They are loaded as one flat store, and the tree is shown in a separate tree column.
 
-- **Efficient viewport-only subscriptions**: With the Viewport Row Model, we can subscribe to only the rows that are currently visible in the grid. This is crucial for Deephaven, as we often work with large datasets that are actively ticking and updating.
-- **Avoids unnecessary fetching**: AG Grid's Server-Side Row Model fetches rows outside of the viewport unnecessarily (for Deephaven's purposes) and does not allow Deephaven to subscribe only to the visible viewport for updates. This would waste bandwidth and resources for data that isn't being displayed.
-- **Optimized for real-time data**: Since Deephaven tables can have millions of rows with frequent updates, the Viewport Row Model ensures we only process and stream the data that matters to the user at any given moment.
+### Viewport Row Model
+
+The `DeephavenViewportDatasource` class is designed to work with AG Grid's [Viewport Row Model](https://www.ag-grid.com/react-data-grid/viewport/). It fetches data from a Deephaven table and provides it to the grid as needed, based on the current viewport, which is defined by the first and last row indices. Grouping rows creates a rollup of the table.
 
 ### GridApi Integration
 

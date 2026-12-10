@@ -43,6 +43,10 @@ export function getAggregationOperation(
       return dh.AggregationOperation.MAX;
     case 'count':
       return dh.AggregationOperation.COUNT;
+    case 'first':
+      return dh.AggregationOperation.FIRST;
+    case 'last':
+      return dh.AggregationOperation.LAST;
     default:
       throw new Error(`Unknown aggregation function: ${agGridAggFunc}`);
   }
@@ -74,4 +78,44 @@ export function getRollupConfig(
   rollupConfig.aggregations = getAggregationOperationMap(dh, aggColumns);
 
   return rollupConfig;
+}
+
+/** AG Grid aggregation functions supported for numeric columns */
+export const NUMERIC_AGG_FUNCS = [
+  'sum',
+  'avg',
+  'min',
+  'max',
+  'count',
+  'first',
+  'last',
+];
+
+/** AG Grid aggregation functions supported for non-numeric columns */
+export const NON_NUMERIC_AGG_FUNCS = ['count', 'first', 'last'];
+
+/**
+ * Get the config for a totals table that groups by one column and aggregates the value columns.
+ * Each column has one aggregation, so the totals table keeps the column names.
+ * @param dh Deephaven API instance to use
+ * @param groupBy Column to group by
+ * @param aggregatedColumns Columns to aggregate
+ * @returns The totals table config
+ */
+export function getTotalsTableConfig(
+  dh: typeof DhType,
+  groupBy: string,
+  aggregatedColumns: AggregatedColumn[]
+): DhType.TotalsTableConfig {
+  const config = new dh.TotalsTableConfig();
+  config.groupBy = [groupBy];
+  config.defaultOperation = dh.AggregationOperation.SKIP;
+  const operationMap: Record<string, DhType.AggregationOperationType[]> = {};
+  aggregatedColumns.forEach(({ colId, aggFunc }) => {
+    if (colId !== groupBy) {
+      operationMap[colId] = [getAggregationOperation(dh, aggFunc)];
+    }
+  });
+  config.operationMap = operationMap;
+  return config;
 }

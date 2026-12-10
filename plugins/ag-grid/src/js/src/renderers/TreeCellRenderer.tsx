@@ -1,31 +1,56 @@
 import React, { useCallback } from 'react';
 import classNames from 'classnames';
 import { type CustomCellRendererProps } from 'ag-grid-react';
-import { TREE_NODE_KEY, type TreeNode } from '../utils/AgGridTableUtils';
-import DeephavenViewportDatasource from '../datasources/DeephavenViewportDatasource';
+import {
+  getTreeGroupName,
+  TREE_NODE_KEY,
+  type TreeNode,
+} from '../utils/AgGridTableUtils';
+
+/** A datasource that can expand and collapse rows of a tree or pivot table */
+export interface ExpandableDatasource {
+  setExpanded: (row: number, isExpanded: boolean) => void;
+}
+
+/** Grid context used by the tree cell renderer */
+export type TreeCellRendererContext = {
+  datasource?: ExpandableDatasource;
+};
 
 export type TreeCellRendererProps = CustomCellRendererProps & {
-  datasource: DeephavenViewportDatasource;
+  /** Datasource to expand rows with. Defaults to the `datasource` in the grid context. */
+  datasource?: ExpandableDatasource;
+
+  /**
+   * Names of the grouped columns, from the top level down. Defaults to the grid's row group columns.
+   */
+  groupColumns?: string[];
 };
 
 export function TreeCellRenderer(props: TreeCellRendererProps): JSX.Element {
-  const { node, datasource, api } = props;
+  const {
+    node,
+    api,
+    context,
+    datasource: datasourceProp,
+    groupColumns,
+  } = props;
+  const datasource =
+    datasourceProp ?? (context as TreeCellRendererContext)?.datasource;
   const { data } = node;
   const treeNode: TreeNode | undefined = data?.[TREE_NODE_KEY];
   const { hasChildren = false, depth = 0, isExpanded = false } = treeNode ?? {};
 
   const handleClick = useCallback(() => {
-    if (treeNode != null && datasource instanceof DeephavenViewportDatasource) {
-      datasource.setExpanded(treeNode.index, !treeNode.isExpanded);
+    if (treeNode != null) {
+      datasource?.setExpanded(treeNode.index, !treeNode.isExpanded);
     }
   }, [datasource, treeNode]);
 
-  const rowGroupColumns = api.getRowGroupColumns();
-  // If we're on a leaf row, show the last row group column as the group name instead of an empty string.
-  const colDef =
-    rowGroupColumns[hasChildren ? depth - 2 : rowGroupColumns.length - 1];
-  const colId = colDef?.getId();
-  const groupName = data?.[colId];
+  const groupName = getTreeGroupName(
+    data,
+    groupColumns ?? api.getRowGroupColumns().map(column => column.getId())
+  );
 
   // This mimics the structure of the default AG Grid group cell renderer... wish we could just provide the groups/depth information to AG Grid directly, but this seems to be the only way.
   const indentLevel = Math.max(0, depth - 1);
@@ -64,7 +89,7 @@ export function TreeCellRenderer(props: TreeCellRendererProps): JSX.Element {
           </span>
         </>
       )}
-      <span className="ag-group-value">{groupName}</span>
+      <span className="ag-group-value">{groupName as React.ReactNode}</span>
     </span>
   );
 }

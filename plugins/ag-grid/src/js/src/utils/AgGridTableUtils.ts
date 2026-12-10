@@ -4,6 +4,12 @@ import type { dh as CorePlusDhType } from '@deephaven-enterprise/jsapi-coreplus-
 import { TableUtils } from '@deephaven/jsapi-utils';
 import { type AgGridTableType, type AgGridWidgetOptions } from '../types';
 import AgGridFormatter from './AgGridFormatter';
+import { NON_NUMERIC_AGG_FUNCS, NUMERIC_AGG_FUNCS } from './AgGridAggUtils';
+
+/** The AG Grid row models the plugin can load data with */
+export type AgGridRowModelType = NonNullable<
+  AgGridWidgetOptions['rowModelType']
+>;
 
 export type SingleRowData = { [columnKey: string]: unknown };
 export type AgGridViewportRowData = { [rowIndex: number]: SingleRowData };
@@ -148,12 +154,17 @@ export function convertColumnToColDef(
  * @param table Table to get the column definitions for
  * @param columnDefOverrides Map from column name to a partial column definition to merge on top of
  *                           the generated column definition
+ * @param rowModelType The row model the grid uses
  * @returns The column definitions to pass to AG Grid
  */
 export function getColumnDefs(
   table: AgGridTableType,
-  columnDefOverrides: AgGridWidgetOptions['columnDefs'] = {}
+  columnDefOverrides: AgGridWidgetOptions['columnDefs'] = {},
+  rowModelType: AgGridRowModelType = 'viewport'
 ): ColDef[] {
+  // The Server-Side Row Model groups rows itself when there are row group columns, so tree and
+  // pivot tables, which are already grouped by the server, don't set any.
+  const isServerSide = rowModelType === 'serverSide';
   const applyOverride = (colDef: ColDef): ColDef => {
     const override =
       colDef.field != null ? columnDefOverrides[colDef.field] : undefined;
@@ -171,20 +182,31 @@ export function getColumnDefs(
     const groupedColSet = new Set(
       (isTreeTable(table) ? table.groupedColumns : []).map(c => c.name)
     );
+    const canGroup = !(isServerSide && isTreeTable(table));
     const newDefs =
       table?.columns.map(c => {
-        const templateColDef: Partial<ColDef> = groupedColSet.has(c.name)
-          ? {
-              field: c.name,
-              headerName: c.name,
-              rowGroup: true,
-            }
-          : {
-              field: c.name,
-              headerName: c.name,
-              enableRowGroup: isRowGroupable(c.type),
-              enableValue: true,
-            };
+        let templateColDef: Partial<ColDef>;
+        if (groupedColSet.has(c.name)) {
+          templateColDef = {
+            field: c.name,
+            headerName: c.name,
+            rowGroup: !isServerSide,
+          };
+        } else if (canGroup) {
+          templateColDef = {
+            field: c.name,
+            headerName: c.name,
+            enableRowGroup: isRowGroupable(c.type),
+            enableValue: true,
+            ...(isServerSide && {
+              allowedAggFuncs: TableUtils.isNumberType(c.type)
+                ? NUMERIC_AGG_FUNCS
+                : NON_NUMERIC_AGG_FUNCS,
+            }),
+          };
+        } else {
+          templateColDef = { field: c.name, headerName: c.name };
+        }
         return applyOverride(convertColumnToColDef(c, templateColDef));
       }) ?? [];
     return newDefs;
@@ -194,7 +216,7 @@ export function getColumnDefs(
     // For pivot tables, we need to create ColDefs for the row, column, and value sources.
     const colDefs: ColDef[] = [];
     table.rowSources.forEach(c => {
-      colDefs.push(applyOverride({ field: c.name, rowGroup: true }));
+      colDefs.push(applyOverride({ field: c.name, rowGroup: !isServerSide }));
     });
     table.columnSources.forEach(c => {
       colDefs.push(applyOverride({ field: c.name, pivot: true }));
@@ -225,10 +247,28 @@ export function getSideBar(table: AgGridTableType): SideBarDef {
           suppressRowGroups: isTreeTable(table),
           suppressValues: isTreeTable(table),
           suppressPivots: true,
+          suppressPivotMode: true,
         },
       },
     ],
   };
+}
+
+/**
+ * Get the name of the group a tree row shows.
+ * Leaf rows show the last group column, as they have no group of their own.
+ * @param data Row data
+ * @param groupColumns IDs of the grouped columns, from the top level down
+ * @returns The group name
+ */
+export function getTreeGroupName(
+  data: Record<string, unknown> | undefined,
+  groupColumns: string[]
+): unknown {
+  const treeNode = data?.[TREE_NODE_KEY] as TreeNode | undefined;
+  const { hasChildren = false, depth = 0 } = treeNode ?? {};
+  const colId = groupColumns[hasChildren ? depth - 2 : groupColumns.length - 1];
+  return colId != null ? data?.[colId] : undefined;
 }
 
 function isTreeRow(row: DhType.Row | DhType.TreeRow): row is DhType.TreeRow {

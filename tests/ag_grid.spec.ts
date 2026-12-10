@@ -39,6 +39,102 @@ test('AgGrid with RollupTable loads', async ({ page }) => {
   await expect(agRoot).toHaveScreenshot();
 });
 
+/**
+ * Drag a column from the Columns tool panel to one of its drop zones.
+ * AG Grid only starts a drag once the pointer moves, so move in steps.
+ */
+async function dragColumnToZone(
+  page: Page,
+  agRoot: Locator,
+  columnName: string,
+  zone: 'rowgroup' | 'aggregation'
+): Promise<void> {
+  const handle = agRoot
+    .locator('.ag-column-select-column', {
+      has: page.getByText(columnName, { exact: true }),
+    })
+    .locator('.ag-column-select-column-drag-handle');
+  const handleBox = await handle.boundingBox();
+  const zoneBox = await agRoot
+    .locator(`.ag-column-drop-vertical-${zone}`)
+    .boundingBox();
+  if (handleBox == null || zoneBox == null) {
+    throw new Error(`Unable to drag ${columnName} to ${zone}`);
+  }
+  await page.mouse.move(
+    handleBox.x + handleBox.width / 2,
+    handleBox.y + handleBox.height / 2
+  );
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + 10, handleBox.y + 10, { steps: 5 });
+  await page.mouse.move(
+    zoneBox.x + zoneBox.width / 2,
+    zoneBox.y + zoneBox.height / 2,
+    { steps: 20 }
+  );
+  await page.mouse.up();
+}
+
+test('AgGrid with the viewport row model loads', async ({ page }) => {
+  await gotoPage(page, '');
+  await openPanel(page, 'ag_random_viewport');
+  const agRoot = page.locator('.ag-root');
+  await expect(
+    agRoot.locator('.ag-row[row-index="3"] [col-id="Y"]')
+  ).toHaveText('9');
+});
+
+test('AgGrid with RollupTable expands and collapses rows', async ({ page }) => {
+  await gotoPage(page, '');
+  await openPanel(page, 'ag_rollup');
+  const agRoot = page.locator('.ag-root');
+  const rows = agRoot.locator('.ag-grid-scrolling-container .ag-row');
+  // The root row and the 5 groups
+  await expect(rows).toHaveCount(6);
+
+  const group0 = agRoot.locator('.ag-row[row-index="1"]');
+  await group0.locator('.ag-icon-tree-closed').click();
+  // Group 0 has 3 subgroups, shown after it
+  await expect(rows).toHaveCount(9);
+  await expect(group0.locator('.ag-icon-tree-open')).toBeVisible();
+  await expect(
+    agRoot.locator('.ag-row[row-index="2"] [col-id="Subgroup"]')
+  ).toHaveText('0');
+  await expect(
+    agRoot.locator('.ag-row[row-index="5"] [col-id="Group"]')
+  ).toHaveText('1');
+
+  await group0.locator('.ag-icon-tree-open').click();
+  await expect(rows).toHaveCount(6);
+  await expect(
+    agRoot.locator('.ag-row[row-index="2"] [col-id="Group"]')
+  ).toHaveText('1');
+});
+
+test('AgGrid groups and aggregates rows on the server', async ({ page }) => {
+  await gotoPage(page, '');
+  await openPanel(page, 'ag_grouping');
+  const agRoot = page.locator('.ag-root-wrapper');
+  await expect(agRoot.locator('.ag-row').first()).toBeVisible();
+
+  await agRoot.locator('.ag-side-button', { hasText: 'Columns' }).click();
+  await dragColumnToZone(page, agRoot, 'Sym', 'rowgroup');
+  const groupRows = agRoot.locator('.ag-row.ag-row-group');
+  await expect(groupRows).toHaveCount(3);
+
+  await dragColumnToZone(page, agRoot, 'Val', 'aggregation');
+  // Groups are in order of first appearance
+  const s1 = agRoot.locator('.ag-row[row-index="1"]');
+  await expect(s1).toContainText('S1');
+  // Sum of the values 1, 4, 7, ..., 97
+  await expect(s1.locator('[col-id="Val"]')).toHaveText('1,617');
+
+  await s1.locator('.ag-group-contracted').click();
+  await expect(
+    agRoot.locator('.ag-row[row-index="2"] [col-id="Val"]')
+  ).toHaveText('1');
+});
+
 test('Column headers match column names match exactly', async ({ page }) => {
   await gotoPage(page, '');
   await openPanel(page, 'ag_foo_bar');

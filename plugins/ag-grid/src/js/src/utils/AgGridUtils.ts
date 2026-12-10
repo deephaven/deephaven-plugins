@@ -6,9 +6,11 @@ import {
   PivotModule,
   RowGroupingModule,
   RowGroupingPanelModule,
+  ServerSideRowModelApiModule,
   ServerSideRowModelModule,
   TreeDataModule,
   ViewportRowModelModule,
+  ViewSubscriptionModule,
 } from 'ag-grid-enterprise';
 
 // eslint-disable-next-line import/prefer-default-export
@@ -23,6 +25,8 @@ export function getDefaultProps(): AgGridReactProps {
       ViewportRowModelModule,
       ColumnsToolPanelModule,
       ServerSideRowModelModule,
+      ServerSideRowModelApiModule,
+      ViewSubscriptionModule,
       AllCommunityModule,
     ],
     defaultColDef: {

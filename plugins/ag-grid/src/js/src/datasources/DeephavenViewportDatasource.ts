@@ -480,11 +480,11 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     this.startTableListening(table);
   }
 
+  /** Close the tables created by the datasource. The table passed in is closed by its owner. */
   destroy(): void {
     log.debug('Destroying DeephavenViewportDatasource');
-    this.table.close();
     if (this.originalTable !== this.table) {
-      this.originalTable.close();
+      this.table.close();
     }
   }
 }

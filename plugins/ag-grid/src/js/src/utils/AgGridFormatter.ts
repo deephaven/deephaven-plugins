@@ -13,13 +13,32 @@ export class AgGridFormatter {
     this.formatter = formatter;
   }
 
+  /**
+   * Format a value of a column.
+   * @param value Value to format
+   * @param columnType Normalized type of the column
+   * @param columnName Name of the column
+   * @returns The formatted value
+   */
+  private formatValue(
+    value: unknown,
+    columnType: string,
+    columnName?: string
+  ): string {
+    // Group rows of null values have a blank key, as AG Grid can't group by null
+    if (value === '') {
+      return '';
+    }
+    return this.formatter.getFormattedString(value, columnType, columnName);
+  }
+
   // Override pre-defined AG Grid data types/create new ones to match Deephaven types
   cellDataTypeDefinitions: { [cellDataType: string]: DataTypeDefinition } = {
     [TableUtils.dataType.BOOLEAN]: {
       extendsDataType: 'boolean',
       baseDataType: 'boolean',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.BOOLEAN,
           params.colDef.field
@@ -29,7 +48,7 @@ export class AgGridFormatter {
       extendsDataType: 'text',
       baseDataType: 'text',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.CHAR,
           params.colDef.field
@@ -39,7 +58,7 @@ export class AgGridFormatter {
       extendsDataType: 'dateString',
       baseDataType: 'dateString',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.DATETIME,
           params.colDef.field
@@ -49,7 +68,7 @@ export class AgGridFormatter {
       extendsDataType: 'number',
       baseDataType: 'number',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.DECIMAL,
           params.colDef.field
@@ -59,7 +78,7 @@ export class AgGridFormatter {
       extendsDataType: 'number',
       baseDataType: 'number',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.INT,
           params.colDef.field
@@ -69,7 +88,7 @@ export class AgGridFormatter {
       extendsDataType: 'text',
       baseDataType: 'text',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.STRING,
           params.colDef.field
@@ -79,7 +98,7 @@ export class AgGridFormatter {
       extendsDataType: 'text',
       baseDataType: 'text',
       valueFormatter: params =>
-        this.formatter.getFormattedString(
+        this.formatValue(
           params.value,
           TableUtils.dataType.UNKNOWN,
           params.colDef.field
