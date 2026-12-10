@@ -3,6 +3,7 @@ import Log from '@deephaven/log';
 import { LoadingOverlay } from '@deephaven/components';
 import { isWidgetPlugin, usePlugins } from '@deephaven/plugin';
 import { ApiContext, useWidget } from '@deephaven/jsapi-bootstrap';
+import { usePendingContent } from '../layout/PendingContentContext';
 import WidgetErrorView from '../widget/WidgetErrorView';
 import { getWidgetType } from './hooks';
 import { type ElementIdProps } from '../layout/LayoutUtils';
@@ -18,6 +19,9 @@ function UriObjectView(props: UriObjectViewProps): JSX.Element {
   log.debug(`Fetching object for URI: ${uri}`);
 
   const { widget, api, error } = useWidget(uri);
+
+  // The widget renders inline, saving its state with the content around it, which may be ready first
+  usePendingContent(widget == null || api == null || error != null);
 
   const widgetType = useMemo(
     () => (widget && api ? getWidgetType(widget, api) : null),

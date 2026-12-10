@@ -34,6 +34,9 @@ import { usePortalPanelManager } from './PortalPanelManagerContext';
 import { getPanelKey, usePanelKeyScope } from './PanelKeyScopeContext';
 import ReactPanelErrorBoundary from './ReactPanelErrorBoundary';
 import useWidgetStatus from './useWidgetStatus';
+import PendingContentProvider from './PendingContentProvider';
+import PendingContentFilterView from './PendingContentFilterView';
+import unclaimedEntryFilter from './UnclaimedEntryFilter';
 import WidgetErrorView from '../widget/WidgetErrorView';
 import { NestedPanelError } from '../errors';
 
@@ -357,7 +360,11 @@ function ReactPanel({
                     onChange={onDataChange}
                     keyRoot={__dhId}
                   >
-                    {renderedChildren ?? null}
+                    {/* Removes saved state no component claims, once this panel and anything in it that loads on its own are ready */}
+                    <PendingContentProvider isPending={!isDocumentReady}>
+                      <PendingContentFilterView filter={unclaimedEntryFilter} />
+                      {renderedChildren ?? null}
+                    </PendingContentProvider>
                   </PersistentStateProvider>
                 </ReactPanelErrorBoundary>
               </Flex>
