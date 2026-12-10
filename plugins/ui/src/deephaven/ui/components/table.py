@@ -1,7 +1,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Literal, Any, Callable, Mapping, NoReturn, Union
+from typing import Literal, Any, Callable, Mapping, NoReturn, Union, cast, overload
 import logging
 from deephaven.table import Table, RollupTable, TreeTable
 from ..elements import Element, resolve
@@ -13,6 +13,8 @@ from ..types import (
     ColumnGroup,
     ColumnName,
     ColumnPressCallback,
+    ContextMenuActionParams,
+    ContextMenuItem,
     QuickFilterExpression,
     RowPressCallback,
     ResolvableContextMenuItem,
@@ -454,7 +456,9 @@ def _resolve_keyed_selection(
     return _snapshot_selection(filtered)
 
 
-def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> LazyDict:
+def _add_selected_rows(
+    data: Mapping[str, Any], tbl: TableLike | UriElement
+) -> ContextMenuActionParams:
     """Enrich a context menu callback data dict with a ``selected_rows`` Table.
 
     Pops the internal ``_table``, ``_visible_columns``, ``selected_ranges`` and
@@ -517,13 +521,32 @@ def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> LazyDict:
         # Apply column order/visibility to match what the user sees.
         return selected_rows.view(visible_columns) if visible_columns else selected_rows
 
-    return LazyDict(data, {"selected_rows": resolve})
+    # This cast is necessary because type checkers do not accept a dict subclass
+    # as a TypedDict.
+    return cast(ContextMenuActionParams, LazyDict(data, {"selected_rows": resolve}))
+
+
+# ResolvableContextMenuItem is a union of static items and generators, so pyright
+# cannot verify that wrapped_generator returns only static items. This overload
+# lets pyright match a static item argument to a static item return.
+@overload
+def _wrap_context_menu_item(
+    item: ContextMenuItem, tbl: TableLike | UriElement
+) -> ContextMenuItem:
+    ...
+
+
+@overload
+def _wrap_context_menu_item(
+    item: ResolvableContextMenuItem, tbl: TableLike | UriElement
+) -> ResolvableContextMenuItem:
+    ...
 
 
 def _wrap_context_menu_item(
     item: ResolvableContextMenuItem,
     tbl: TableLike | UriElement,
-) -> Any:
+) -> ResolvableContextMenuItem:
     """Wrap a context menu item so its callbacks receive ``selected_rows`` instead of raw ``selected_ranges``.
 
     Handles all three item shapes:
@@ -543,17 +566,19 @@ def _wrap_context_menu_item(
     Returns:
         A wrapped version of *item* with the same shape.
     """
-    if callable(item) and not isinstance(item, dict):
+    if callable(item):
 
-        def wrapped_generator(data: Any, _item: Any = item) -> Any:
-            result = _item(_add_selected_rows(data, tbl))
+        def wrapped_generator(
+            data: Mapping[str, Any]
+        ) -> ContextMenuItem | list[ContextMenuItem] | None:
+            result = item(_add_selected_rows(data, tbl))
             if isinstance(result, list):
                 return [_wrap_context_menu_item(r, tbl) for r in result]
             return _wrap_context_menu_item(result, tbl) if result is not None else None
 
         return wrapped_generator
     elif isinstance(item, dict):
-        wrapped = dict(item)
+        wrapped = item.copy()
         if "action" in wrapped and callable(wrapped["action"]):
             wrapped["action"] = lambda data, _a=wrapped["action"]: _a(
                 _add_selected_rows(data, tbl)
