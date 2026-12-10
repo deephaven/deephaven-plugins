@@ -1,5 +1,21 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPanel, gotoPage } from './utils';
+
+/**
+ * Open the filter popup for a column header. AG Grid keeps the popup open after
+ * clicking Apply, and clicking the filter button again toggles it closed, so close
+ * any open popup first.
+ */
+async function openFilterPopup(page: Page, header: Locator): Promise<Locator> {
+  const filterPopup = page.locator('.ag-filter');
+  if (await filterPopup.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(filterPopup).toBeHidden();
+  }
+  await header.locator('.ag-header-cell-filter-button').click();
+  await expect(filterPopup).toBeVisible();
+  return filterPopup;
+}
 
 test('AgGrid loads', async ({ page }) => {
   await gotoPage(page, '');
@@ -7,7 +23,7 @@ test('AgGrid loads', async ({ page }) => {
   const agRoot = page.locator('.ag-root');
   // Wait for rows to render so the screenshot isn't of an empty grid
   await expect(
-    agRoot.locator('.ag-center-cols-container .ag-row').first()
+    agRoot.locator('.ag-grid-scrolling-container .ag-row').first()
   ).toBeVisible();
   await expect(agRoot).toHaveScreenshot();
 });
@@ -18,7 +34,7 @@ test('AgGrid with RollupTable loads', async ({ page }) => {
   const agRoot = page.locator('.ag-root');
   // Wait for rows to render so the screenshot isn't of an empty grid
   await expect(
-    agRoot.locator('.ag-center-cols-container .ag-row').first()
+    agRoot.locator('.ag-grid-scrolling-container .ag-row').first()
   ).toBeVisible();
   await expect(agRoot).toHaveScreenshot();
 });
@@ -42,18 +58,15 @@ test('Grid restores rows after clearing a filter that returned zero rows', async
   await expect(agRoot).toBeVisible();
 
   // Wait for rows to load
-  const rows = agRoot.locator('.ag-center-cols-container .ag-row');
+  const rows = agRoot.locator('.ag-grid-scrolling-container .ag-row');
   await expect(rows.first()).toBeVisible();
   const initialRowCount = await rows.count();
   expect(initialRowCount).toBeGreaterThan(0);
 
   // Open the filter popup on the X column by clicking its filter icon
   const xHeader = agRoot.locator('.ag-header-cell').first();
-  await xHeader.locator('.ag-header-cell-filter-button').click();
-
   // Change the filter type dropdown from "Equals" to "Greater than"
-  const filterPopup = page.locator('.ag-filter');
-  await expect(filterPopup).toBeVisible();
+  const filterPopup = await openFilterPopup(page, xHeader);
   await filterPopup.locator('.ag-filter-select').click();
   await page.getByRole('option', { name: 'Greater than', exact: true }).click();
 
@@ -68,8 +81,7 @@ test('Grid restores rows after clearing a filter that returned zero rows', async
   await expect(rows).toHaveCount(0, { timeout: 5000 });
 
   // Re-open the filter popup and click Reset to clear the filter
-  await xHeader.locator('.ag-header-cell-filter-button').click();
-  await expect(filterPopup).toBeVisible();
+  await openFilterPopup(page, xHeader);
   await filterPopup.getByRole('button', { name: 'Reset' }).click();
 
   // Rows should be restored
@@ -86,15 +98,12 @@ test('Text filters are case-insensitive by default', async ({ page }) => {
   await expect(agRoot).toBeVisible();
 
   // Wait for all 5 rows to load
-  const rows = agRoot.locator('.ag-center-cols-container .ag-row');
+  const rows = agRoot.locator('.ag-grid-scrolling-container .ag-row');
   await expect(rows).toHaveCount(5);
 
   // Open the filter popup on the Fruit column
   const fruitHeader = agRoot.locator('.ag-header-cell').first();
-  await fruitHeader.locator('.ag-header-cell-filter-button').click();
-
-  const filterPopup = page.locator('.ag-filter');
-  await expect(filterPopup).toBeVisible();
+  const filterPopup = await openFilterPopup(page, fruitHeader);
 
   // Select the "Equals" filter type
   await filterPopup.locator('.ag-filter-select').click();
@@ -107,8 +116,7 @@ test('Text filters are case-insensitive by default', async ({ page }) => {
   await expect(rows).toHaveCount(3, { timeout: 5000 });
 
   // Change to a "Starts with" filter - should match "Banana" and "banana"
-  await fruitHeader.locator('.ag-header-cell-filter-button').click();
-  await expect(filterPopup).toBeVisible();
+  await openFilterPopup(page, fruitHeader);
   // Once a filter is applied, AG Grid shows an extra condition row, so target the first one
   await filterPopup.locator('.ag-filter-select').first().click();
   await page.getByRole('option', { name: 'Begins with', exact: true }).click();
@@ -127,15 +135,12 @@ test('Text filters are case-sensitive when caseSensitive is set in column_defs',
   await expect(agRoot).toBeVisible();
 
   // Wait for all 5 rows to load
-  const rows = agRoot.locator('.ag-center-cols-container .ag-row');
+  const rows = agRoot.locator('.ag-grid-scrolling-container .ag-row');
   await expect(rows).toHaveCount(5);
 
   // Open the filter popup on the Fruit column
   const fruitHeader = agRoot.locator('.ag-header-cell').first();
-  await fruitHeader.locator('.ag-header-cell-filter-button').click();
-
-  const filterPopup = page.locator('.ag-filter');
-  await expect(filterPopup).toBeVisible();
+  const filterPopup = await openFilterPopup(page, fruitHeader);
 
   // Select the "Equals" filter type
   await filterPopup.locator('.ag-filter-select').click();
@@ -148,8 +153,7 @@ test('Text filters are case-sensitive when caseSensitive is set in column_defs',
   await expect(rows).toHaveCount(1, { timeout: 5000 });
 
   // Change to a "Begins with" filter - should only match the lowercase "banana"
-  await fruitHeader.locator('.ag-header-cell-filter-button').click();
-  await expect(filterPopup).toBeVisible();
+  await openFilterPopup(page, fruitHeader);
   // Once a filter is applied, AG Grid shows an extra condition row, so target the first one
   await filterPopup.locator('.ag-filter-select').first().click();
   await page.getByRole('option', { name: 'Begins with', exact: true }).click();
