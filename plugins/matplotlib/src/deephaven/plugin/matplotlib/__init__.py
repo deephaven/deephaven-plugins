@@ -1,4 +1,5 @@
 from deephaven import numpy as dhnp
+from deephaven.execution_context import get_exec_ctx
 from deephaven.table_listener import listen
 from matplotlib.animation import Animation
 import itertools
@@ -23,6 +24,9 @@ class TableEventSource:
     def __init__(self, table, callbacks=None):
         self._table = table
         self._listener = None
+        # Table updates run on an update graph thread with no context of their own,
+        # so use the creator's context (and its auth) when handling them
+        self._exec_ctx = get_exec_ctx()
         self.callbacks = [] if callbacks is None else callbacks.copy()
 
     def add_callback(self, func, *args, **kwargs):
@@ -50,13 +54,14 @@ class TableEventSource:
         can return False (or 0) if they should not be called any more. If there
         are no callbacks, the timer is automatically stopped.
         """
-        for func, args, kwargs in self.callbacks:
-            ret = func(update, *args, **kwargs)
-            if ret == 0:
-                self.remove_callback(func)
+        with self._exec_ctx:
+            for func, args, kwargs in self.callbacks:
+                ret = func(update, *args, **kwargs)
+                if ret == 0:
+                    self.remove_callback(func)
 
-        if len(self.callbacks) == 0:
-            self.stop()
+            if len(self.callbacks) == 0:
+                self.stop()
 
     def start(self):
         if self._listener is None:

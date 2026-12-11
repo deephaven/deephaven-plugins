@@ -28,7 +28,8 @@ Each js plugin should be the following:
 - Package name `@deephaven/js-plugin-<folderName>`
 - Independent versioning, `npm install`, `npm run build`
 - Exported as a CJS bundle
-- Externalize `react`, `react-dom`, `redux`, `react-redux`, and any appropriate `@deephaven/*` packages if used
+- Externalize `react`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `react-dom`, `redux`, `react-redux`, and any appropriate `@deephaven/*` packages if used
+  - Externalizing the JSX runtime ensures elements are created with the host's React version. The host provides it starting in deephaven-core 43.2, so set `deephaven-core>=43.2` in the plugin's `setup.cfg`
   - Add it as a `rollupOptions.external` in `vite.config.ts`
 
 ## Development
@@ -78,7 +79,7 @@ If you want to run tests locally (which may be easier for debugging or creating 
 
 The [venv setup](#pre-commit-hookspython-formatting) steps will also set up `tox` to run tests for the python plugins that support it.
 Note that `tox` sets up an isolated environment for running tests.  
-Be default, `tox` will run against Python 3.9, which will need to be installed on your system before running tests.
+By default, `tox` will run against Python 3.10, which will need to be installed on your system before running tests.
 You can run tests with the following command from the `plugins/<plugin>` directory:
 
 ```shell
