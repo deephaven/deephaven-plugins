@@ -29,6 +29,23 @@ export function toGroupKeyString(groupKeys: (unknown | null)[]): string {
 }
 
 /**
+ * Get a key that uniquely identifies a row of a pivot snapshot.
+ * Unlike `toGroupKeyString`, null keys keep their position and key values can contain any character.
+ * @param rows Rows from the pivot table snapshot.
+ * @param rowIndex The index of the row.
+ * @returns A unique key for the row.
+ */
+export function toPivotRowKey(
+  rows: CorePlusDhType.coreplus.pivot.DimensionData,
+  rowIndex: number
+): string {
+  return JSON.stringify([
+    rows.getDepth(rowIndex),
+    ...rows.getKeys(rowIndex).map(key => (key == null ? null : String(key))),
+  ]);
+}
+
+/**
  * Converts a group key string and a value source name to a value key string.
  * @param groupKeyString The group key string.
  * @param valueSourceName The value source name.

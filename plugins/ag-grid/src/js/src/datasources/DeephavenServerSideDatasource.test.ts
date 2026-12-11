@@ -526,7 +526,7 @@ describe('DeephavenServerSideDatasource', () => {
   it('loads a pivot table as one flat store, with the totals row last', async () => {
     let sendSnapshot: (event: unknown) => void = () => undefined;
     const pivotTable = {
-      rowSources: [{ name: 'R' }],
+      rowSources: [{ name: 'R1' }, { name: 'R2' }],
       columnSources: [{ name: 'C' }],
       valueSources: [{ name: 'V' }],
       setViewport: jest.fn(),
@@ -548,13 +548,22 @@ describe('DeephavenServerSideDatasource', () => {
       expect.objectContaining({ rows: { first: 0, last: 99 } })
     );
 
+    // Keys and depths that collide if keys are joined with a separator or nulls are dropped
+    const rowKeys: [(string | null)[], number][] = [
+      // A group named `totals` must not clash with the totals row
+      [['totals', null], 1],
+      [['A/B', 'C'], 2],
+      [['A', 'B/C'], 2],
+      [[null, null], 1],
+      [[null, null], 2],
+      [['A', null], 2],
+    ];
     const rows = {
       offset: 0,
-      count: 2,
-      totalCount: 2,
-      // A group named `totals` must not clash with the totals row
-      getKeys: (r: number) => [r === 0 ? 'totals' : `Key${r}`],
-      getDepth: () => 1,
+      count: rowKeys.length,
+      totalCount: rowKeys.length,
+      getKeys: (r: number) => rowKeys[r][0],
+      getDepth: (r: number) => rowKeys[r][1],
       hasChildren: () => false,
       isExpanded: () => false,
       getTotal: () => 1,
@@ -571,10 +580,13 @@ describe('DeephavenServerSideDatasource', () => {
     });
 
     const { rowData, rowCount } = await promise;
-    expect(rowCount).toBe(3);
-    expect(rowData.map(row => row[ROW_ID_KEY])).toEqual([
-      '["pivot:totals"]',
-      '["pivot:Key1"]',
+    expect(rowCount).toBe(rowKeys.length + 1);
+    const rowIds = rowData.map(row => row[ROW_ID_KEY]);
+    expect(new Set(rowIds).size).toBe(rowIds.length);
+    expect(rowIds).toEqual([
+      ...rowKeys.map(([keys, depth]) =>
+        JSON.stringify([`pivot:${JSON.stringify([depth, ...keys])}`])
+      ),
       '["pivotTotals"]',
     ]);
     const [pivotColumns] = api.setPivotResultColumns.mock.calls[0];

@@ -37,9 +37,9 @@ import {
   extractSnapshotRow,
   extractTotalsRow,
   getPivotResultColumns,
-  getRowGroupKeys,
   isPivotColumnGroupContext,
   toGroupKeyString,
+  toPivotRowKey,
 } from '../utils/AgGridPivotUtils';
 import { getTreeColumnDef, TREE_COLUMN_ID } from '../utils/AgGridRenderUtils';
 import {
@@ -597,7 +597,7 @@ export class DeephavenServerSideDatasource
       const data = extractSnapshotRow(snapshot, table, position);
       data[ROW_ID_KEY] = toRowId(
         [],
-        `pivot:${toGroupKeyString(getRowGroupKeys(table.rowSources, data))}`
+        `pivot:${toPivotRowKey(snapshot.rows, position)}`
       );
       data[ROW_POSITION_KEY] = position;
       rows.push(data);
