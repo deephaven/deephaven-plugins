@@ -56,8 +56,14 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     lastRow: number;
   };
 
+  /** The viewport subscription of the current table, if it's a Table */
+  private viewportSubscription: DhType.TableViewportSubscription | null = null;
+
   /** Store the column keys from the last snapshot. This way we can tell when we need to update the pivot result columns. */
   private lastSnapshotColumnKeys: string[] = [];
+
+  /** Set on destroy, so queued operations don't subscribe to or create tables afterwards */
+  private isDestroyed = false;
 
   /**
    * Create a Deephaven Viewport Row Model data source that can be used with AG Grid.
@@ -126,25 +132,10 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   }
 
   setGridApi(gridApi: GridApi): void {
-    if (this.gridApi != null) {
-      this.gridApi.removeEventListener(
-        'columnGroupOpened',
-        this.handleColumnGroupOpened
-      );
-      this.gridApi.removeEventListener(
-        'columnRowGroupChanged',
-        this.handleColumnRowGroupChanged
-      );
-      this.gridApi.removeEventListener(
-        'columnValueChanged',
-        this.handleColumnValueChanged
-      );
-      this.gridApi.removeEventListener(
-        'filterChanged',
-        this.handleFilterChanged
-      );
-      this.gridApi.removeEventListener('sortChanged', this.handleSortChanged);
+    if (this.isDestroyed) {
+      return;
     }
+    this.removeGridListeners();
 
     this.pending.cancel();
     this.gridApi = gridApi;
@@ -164,6 +155,27 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     this.queueOperation(async () => {
       await this.updateGridState();
     });
+  }
+
+  private removeGridListeners(): void {
+    const { gridApi } = this;
+    if (gridApi == null) {
+      return;
+    }
+    gridApi.removeEventListener(
+      'columnGroupOpened',
+      this.handleColumnGroupOpened
+    );
+    gridApi.removeEventListener(
+      'columnRowGroupChanged',
+      this.handleColumnRowGroupChanged
+    );
+    gridApi.removeEventListener(
+      'columnValueChanged',
+      this.handleColumnValueChanged
+    );
+    gridApi.removeEventListener('filterChanged', this.handleFilterChanged);
+    gridApi.removeEventListener('sortChanged', this.handleSortChanged);
   }
 
   private startTableListening(table: AgGridTableType) {
@@ -189,7 +201,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     log.debug('Column row group changed', event);
     this.queueOperation(async () => {
       await this.updateAggregations();
-      this.refreshViewport();
+      if (!this.isDestroyed) {
+        this.refreshViewport();
+      }
     });
   }
 
@@ -197,7 +211,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     log.debug('Column value changed', event);
     this.queueOperation(async () => {
       await this.updateAggregations();
-      this.refreshViewport();
+      if (!this.isDestroyed) {
+        this.refreshViewport();
+      }
     });
   }
 
@@ -348,7 +364,14 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
 
   private async queueOperation(operation: () => Promise<void>): Promise<void> {
     const currentOperations = [...this.pending.pending];
-    return this.pending.add(Promise.all(currentOperations).then(operation));
+    // Cancelling the pending promise doesn't stop the operation chained to it, so check before running
+    return this.pending.add(
+      Promise.all(currentOperations).then(async () => {
+        if (!this.isDestroyed) {
+          await operation();
+        }
+      })
+    );
   }
 
   private applySort(sortModel: SortModelItem[]): void {
@@ -384,8 +407,16 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
         sources: this.table.valueSources,
       });
     } else {
-      this.table.setViewport(firstRow, lastRow);
+      // A Table returns the same subscription for each call, a TreeTable returns nothing
+      this.viewportSubscription =
+        this.table.setViewport(firstRow, lastRow) ?? null;
     }
+  }
+
+  /** Stop the viewport of the current table, which may outlive the datasource */
+  private closeViewportSubscription(): void {
+    this.viewportSubscription?.close();
+    this.viewportSubscription = null;
   }
 
   private refreshViewport(): void {
@@ -412,6 +443,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     if (isTable(this.originalTable)) {
       // Start by updating the aggregations. This may produce a new table which filters may or may not apply to.
       await this.updateAggregations();
+      if (this.isDestroyed) {
+        return;
+      }
     }
     if (!isPivotTable(this.originalTable)) {
       this.updateFilter();
@@ -463,6 +497,10 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
       throw new Error('Cannot apply aggregations to a pivot table.');
     }
     const treeTable = await this.originalTable.rollup(rollupConfig);
+    if (this.isDestroyed) {
+      treeTable.close();
+      return;
+    }
     this.setTable(treeTable);
     this.updateFilter();
     this.updateSort();
@@ -472,6 +510,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   private setTable(table: AgGridTableType): void {
     log.debug('Setting table', table);
     this.stopTableListening(this.table);
+    if (table !== this.table) {
+      this.closeViewportSubscription();
+    }
     if (this.originalTable !== this.table && table !== this.table) {
       log.debug('Closing table', this.table);
       this.table.close();
@@ -480,11 +521,16 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     this.startTableListening(table);
   }
 
+  /** Close the tables created by the datasource. The table passed in is closed by its owner. */
   destroy(): void {
     log.debug('Destroying DeephavenViewportDatasource');
-    this.table.close();
+    this.isDestroyed = true;
+    this.removeGridListeners();
+    // The table outlives the datasource, so stop listening to it and stop its viewport
+    this.stopTableListening(this.table);
+    this.closeViewportSubscription();
     if (this.originalTable !== this.table) {
-      this.originalTable.close();
+      this.table.close();
     }
   }
 }

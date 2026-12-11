@@ -31,6 +31,8 @@ class AgGridMessageStream(MessageStream):
         options: dict[str, Any] = {}
         if self._grid.column_defs:
             options["columnDefs"] = self._grid.column_defs
+        if self._grid.row_model == "viewport":
+            options["rowModelType"] = "viewport"
         self._connection.on_data(json.dumps(options).encode(), [self._grid.table])
 
     def on_close(self) -> None:

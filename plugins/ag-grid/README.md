@@ -57,3 +57,15 @@ ag_result = AgGrid(
     column_defs={"Strings": {"filterParams": {"caseSensitive": True}}},
 )
 ```
+
+### Row Model
+
+By default, the grid uses the AG Grid [Server-Side Row Model](https://www.ag-grid.com/javascript-data-grid/server-side-model/). It loads blocks of rows as you scroll, and uses a [View Subscription](https://www.ag-grid.com/javascript-data-grid/server-side-model-updating-view-subscription/) to stream updates only for the rows in view.
+
+With a table, drag columns to **Row Groups** and **Values** in the **Columns** side panel to group and aggregate rows on the server. Each group level is a totals table of the filtered table, grouped by the next group column. Rollup and tree tables are already grouped by the server, so their rows are shown in a tree instead.
+
+To use the AG Grid [Viewport Row Model](https://www.ag-grid.com/javascript-data-grid/viewport/) instead, pass `row_model="viewport"`:
+
+```python
+ag_result = AgGrid(_result, row_model="viewport")
+```
