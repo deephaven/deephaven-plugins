@@ -62,6 +62,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   /** Store the column keys from the last snapshot. This way we can tell when we need to update the pivot result columns. */
   private lastSnapshotColumnKeys: string[] = [];
 
+  /** Set on destroy, so queued operations don't subscribe to or create tables afterwards */
+  private isDestroyed = false;
+
   /**
    * Create a Deephaven Viewport Row Model data source that can be used with AG Grid.
    * @param dh Deephaven API instance to use
@@ -129,25 +132,10 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   }
 
   setGridApi(gridApi: GridApi): void {
-    if (this.gridApi != null) {
-      this.gridApi.removeEventListener(
-        'columnGroupOpened',
-        this.handleColumnGroupOpened
-      );
-      this.gridApi.removeEventListener(
-        'columnRowGroupChanged',
-        this.handleColumnRowGroupChanged
-      );
-      this.gridApi.removeEventListener(
-        'columnValueChanged',
-        this.handleColumnValueChanged
-      );
-      this.gridApi.removeEventListener(
-        'filterChanged',
-        this.handleFilterChanged
-      );
-      this.gridApi.removeEventListener('sortChanged', this.handleSortChanged);
+    if (this.isDestroyed) {
+      return;
     }
+    this.removeGridListeners();
 
     this.pending.cancel();
     this.gridApi = gridApi;
@@ -167,6 +155,27 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     this.queueOperation(async () => {
       await this.updateGridState();
     });
+  }
+
+  private removeGridListeners(): void {
+    const { gridApi } = this;
+    if (gridApi == null) {
+      return;
+    }
+    gridApi.removeEventListener(
+      'columnGroupOpened',
+      this.handleColumnGroupOpened
+    );
+    gridApi.removeEventListener(
+      'columnRowGroupChanged',
+      this.handleColumnRowGroupChanged
+    );
+    gridApi.removeEventListener(
+      'columnValueChanged',
+      this.handleColumnValueChanged
+    );
+    gridApi.removeEventListener('filterChanged', this.handleFilterChanged);
+    gridApi.removeEventListener('sortChanged', this.handleSortChanged);
   }
 
   private startTableListening(table: AgGridTableType) {
@@ -351,7 +360,14 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
 
   private async queueOperation(operation: () => Promise<void>): Promise<void> {
     const currentOperations = [...this.pending.pending];
-    return this.pending.add(Promise.all(currentOperations).then(operation));
+    // Cancelling the pending promise doesn't stop the operation chained to it, so check before running
+    return this.pending.add(
+      Promise.all(currentOperations).then(async () => {
+        if (!this.isDestroyed) {
+          await operation();
+        }
+      })
+    );
   }
 
   private applySort(sortModel: SortModelItem[]): void {
@@ -474,6 +490,10 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
       throw new Error('Cannot apply aggregations to a pivot table.');
     }
     const treeTable = await this.originalTable.rollup(rollupConfig);
+    if (this.isDestroyed) {
+      treeTable.close();
+      return;
+    }
     this.setTable(treeTable);
     this.updateFilter();
     this.updateSort();
@@ -497,6 +517,8 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   /** Close the tables created by the datasource. The table passed in is closed by its owner. */
   destroy(): void {
     log.debug('Destroying DeephavenViewportDatasource');
+    this.isDestroyed = true;
+    this.removeGridListeners();
     // The table outlives the datasource, so stop listening to it and stop its viewport
     this.stopTableListening(this.table);
     this.closeViewportSubscription();
