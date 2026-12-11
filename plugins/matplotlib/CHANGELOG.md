@@ -2,6 +2,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+
+## matplotlib-v0.5.1 - 2026-12-09
+
+#### Bug Fixes
+
+- **(ag-grid)** drop plotly.js from the dependency tree ([#1420](https://github.com/deephaven/deephaven-plugins/pull/1420)) - (3dffc87) - mofojed
+- DH-24071: Use creator's exec/auth context for matplotlib table updates ([#1464](https://github.com/deephaven/deephaven-plugins/pull/1464)) - (3dde7ce) - mofojed
+- Correct type for generated JsPlugin ([#741](https://github.com/deephaven/deephaven-plugins/pull/741)) - (7da0ecc) - jnumainville
+
+#### Build system
+
+- Update TypeScript to v5 ([#1247](https://github.com/deephaven/deephaven-plugins/pull/1247)) - (e98edd9) - mofojed
+- Upgrade to Vite 5 ([#899](https://github.com/deephaven/deephaven-plugins/pull/899)) - (e94b990) - mattrunyon
+
+- - -
+
 ## matplotlib-v0.5.0 - 2024-07-26
 #### Bug Fixes
 - DH-17393: Add matplotlib legacy dashboard plugin for DHE (#671) - (d51c81d) - Matthew Runyon

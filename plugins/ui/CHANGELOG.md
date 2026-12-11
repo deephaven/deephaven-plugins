@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## ui-v0.45.0 - 2026-12-10
+
+#### Features
+
+- DH-24424: Pass dhId to PersistentStateProvider for relative keys ([#1457](https://github.com/deephaven/deephaven-plugins/pull/1457)) - (80b8d42) - dgodinez-dh
+
+#### Bug Fixes
+
+- DH-24691: ui.table context menu action data type should be dict ([#1466](https://github.com/deephaven/deephaven-plugins/pull/1466)) - (83e6014) - dgodinez-dh
+- DH-24614: Release tables built by deephaven.ui components when they unmount ([#1465](https://github.com/deephaven/deephaven-plugins/pull/1465)) - (798b48e) - mofojed
+
+#### Documentation
+
+- DOC-2424: dh.ui keys documentation ([#1460](https://github.com/deephaven/deephaven-plugins/pull/1460)) - (9a119cd) - vbabich
+
+- - -
+
+
 ## ui-v0.44.2 - 2026-12-02
 
 #### Bug Fixes
