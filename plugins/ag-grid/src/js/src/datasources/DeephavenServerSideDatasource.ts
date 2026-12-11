@@ -55,13 +55,13 @@ import ViewportStore from './ViewportStore';
 const log = Log.module('@deephaven/js-plugin-ag-grid/ServerSideDatasource');
 
 /** Key in the row data holding the row ID */
-export const ROW_ID_KEY = '__dhRowId__';
+export const ROW_ID_KEY = Symbol('dhRowId');
 
 /** Key in the row data holding the position of the row in its store */
-export const ROW_POSITION_KEY = '__dhRowPosition__';
+export const ROW_POSITION_KEY = Symbol('dhRowPosition');
 
 /** Key in the row data of a group row holding the value of its group */
-export const GROUP_VALUE_KEY = '__dhGroupValue__';
+export const GROUP_VALUE_KEY = Symbol('dhGroupValue');
 
 /** Key of the pivot totals row, outside the `pivot:` keys of the pivot rows */
 const PIVOT_TOTALS_ROW_KEY = 'pivotTotals';

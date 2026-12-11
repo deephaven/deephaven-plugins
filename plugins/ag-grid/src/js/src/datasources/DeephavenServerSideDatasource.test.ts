@@ -9,6 +9,7 @@ import {
 } from 'ag-grid-community';
 import { TREE_COLUMN_ID } from '../utils/AgGridRenderUtils';
 import { LongAggregateValue, NULL_GROUP_KEY } from '../utils/AgGridGroupValues';
+import { type SingleRowData } from '../utils/AgGridTableUtils';
 import {
   DeephavenServerSideDatasource,
   GROUP_VALUE_KEY,
@@ -27,7 +28,7 @@ jest.mock('../utils/AgGridFilterUtils', () => {
   return { __esModule: true, default: mock, AgGridFilterUtils: mock };
 });
 
-type Row = Record<string, unknown>;
+type Row = SingleRowData;
 
 class MockTotalsTableConfig {
   groupBy: string[] = [];
@@ -302,6 +303,30 @@ describe('DeephavenServerSideDatasource', () => {
       [ROW_ID_KEY]: '["1"]',
       [ROW_POSITION_KEY]: 1,
     });
+  });
+
+  it('keeps the values of columns named like the old metadata keys', async () => {
+    const columnNames = [
+      '__dhRowId__',
+      '__dhRowPosition__',
+      '__dhGroupValue__',
+    ];
+    const table = createTable(
+      [Object.fromEntries(columnNames.map(name => [name, `${name} value`]))],
+      columnNames
+    );
+    const datasource = new DeephavenServerSideDatasource(
+      dh,
+      table as unknown as DhType.Table
+    );
+
+    const { rowData } = await getRows(datasource, api, makeRequest());
+
+    columnNames.forEach(name => {
+      expect(rowData[0][name]).toBe(`${name} value`);
+    });
+    expect(rowData[0][ROW_ID_KEY]).toBe('["0"]');
+    expect(rowData[0][ROW_POSITION_KEY]).toBe(0);
   });
 
   it('loads group rows from a totals table of the grouped column', async () => {

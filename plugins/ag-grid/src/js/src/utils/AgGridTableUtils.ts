@@ -11,10 +11,11 @@ export type AgGridRowModelType = NonNullable<
   AgGridWidgetOptions['rowModelType']
 >;
 
-export type SingleRowData = { [columnKey: string]: unknown };
+/** Row data keyed by column name, and by symbol for metadata that mustn't collide with columns */
+export type SingleRowData = { [columnKey: string | symbol]: unknown };
 export type AgGridViewportRowData = { [rowIndex: number]: SingleRowData };
 
-export const TREE_NODE_KEY = '__dhTreeNodeKey__';
+export const TREE_NODE_KEY = Symbol('dhTreeNode');
 
 export type TreeNode = {
   hasChildren: boolean;
@@ -263,7 +264,7 @@ export function getSideBar(table: AgGridTableType): SideBarDef {
  * @returns The group name
  */
 export function getTreeGroupName(
-  data: Record<string, unknown> | undefined,
+  data: SingleRowData | undefined,
   groupColumns: string[]
 ): unknown {
   const treeNode = data?.[TREE_NODE_KEY] as TreeNode | undefined;
