@@ -79,7 +79,7 @@ If you want to run tests locally (which may be easier for debugging or creating 
 
 The [venv setup](#pre-commit-hookspython-formatting) steps will also set up `tox` to run tests for the python plugins that support it.
 Note that `tox` sets up an isolated environment for running tests.  
-Be default, `tox` will run against Python 3.9, which will need to be installed on your system before running tests.
+By default, `tox` will run against Python 3.10, which will need to be installed on your system before running tests.
 You can run tests with the following command from the `plugins/<plugin>` directory:
 
 ```shell
