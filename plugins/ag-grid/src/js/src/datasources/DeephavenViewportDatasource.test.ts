@@ -253,6 +253,9 @@ describe('DeephavenViewportDatasource', () => {
       setTimeout(resolve, 0);
     });
     expect(rollupTable.rollup).toHaveBeenCalled();
+    rollupTable.setViewport.mockClear();
+    rollupTable.applyFilter.mockClear();
+    rollupTable.applySort.mockClear();
 
     rollupDatasource.destroy();
     resolveRollup(treeTable);
@@ -263,5 +266,8 @@ describe('DeephavenViewportDatasource', () => {
     expect(treeTable.close).toHaveBeenCalled();
     expect(treeTable.setViewport).not.toHaveBeenCalled();
     expect(treeTable.addEventListener).not.toHaveBeenCalled();
+    expect(rollupTable.setViewport).not.toHaveBeenCalled();
+    expect(rollupTable.applyFilter).not.toHaveBeenCalled();
+    expect(rollupTable.applySort).not.toHaveBeenCalled();
   });
 });

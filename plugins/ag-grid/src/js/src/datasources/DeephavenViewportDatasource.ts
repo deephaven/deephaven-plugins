@@ -201,7 +201,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     log.debug('Column row group changed', event);
     this.queueOperation(async () => {
       await this.updateAggregations();
-      this.refreshViewport();
+      if (!this.isDestroyed) {
+        this.refreshViewport();
+      }
     });
   }
 
@@ -209,7 +211,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     log.debug('Column value changed', event);
     this.queueOperation(async () => {
       await this.updateAggregations();
-      this.refreshViewport();
+      if (!this.isDestroyed) {
+        this.refreshViewport();
+      }
     });
   }
 
@@ -439,6 +443,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     if (isTable(this.originalTable)) {
       // Start by updating the aggregations. This may produce a new table which filters may or may not apply to.
       await this.updateAggregations();
+      if (this.isDestroyed) {
+        return;
+      }
     }
     if (!isPivotTable(this.originalTable)) {
       this.updateFilter();
