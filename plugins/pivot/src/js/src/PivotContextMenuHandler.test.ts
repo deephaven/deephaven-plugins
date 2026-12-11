@@ -11,6 +11,7 @@ import {
   type GridPoint,
 } from '@deephaven/grid';
 import { type IrisGridType as IrisGrid } from '@deephaven/iris-grid';
+import { dhFilterFilled } from '@deephaven/icons';
 import PivotContextMenuHandler from './PivotContextMenuHandler';
 import type IrisGridPivotModel from './IrisGridPivotModel';
 import * as IrisGridPivotModelModule from './IrisGridPivotModel';
@@ -114,6 +115,7 @@ describe('PivotContextMenuHandler', () => {
       updateSorts: jest.fn(),
       reverse: jest.fn(),
       toggleFilterBar: jest.fn(),
+      handleAdvancedMenuOpened: jest.fn(),
       removeColumnFilter: jest.fn(),
       clearAllFilters: jest.fn(),
     });
@@ -563,6 +565,35 @@ describe('PivotContextMenuHandler', () => {
       quickFiltersAction?.action?.(new Event('click'));
 
       expect(mockIrisGrid.toggleFilterBar).toHaveBeenCalledWith(-2);
+    });
+
+    it('should open the advanced filter menu for the column source when Advanced Filters is clicked', () => {
+      const actions = getActions();
+      const advancedFilters = actions.find(a => a.title === 'Advanced Filters');
+
+      expect(advancedFilters?.disabled).toBe(false);
+      advancedFilters?.action?.(new Event('click'));
+
+      expect(mockIrisGrid.handleAdvancedMenuOpened).toHaveBeenCalledWith(-2);
+    });
+
+    it('should disable Advanced Filters when column is not filterable', () => {
+      (mockModel.isFilterable as jest.Mock).mockReturnValue(false);
+
+      const actions = getActions();
+      const advancedFilters = actions.find(a => a.title === 'Advanced Filters');
+
+      expect(advancedFilters?.disabled).toBe(true);
+    });
+
+    it('should show the filled icon when an advanced filter is set on the column source', () => {
+      const state = mockIrisGrid.state as Record<string, unknown>;
+      state.advancedFilters = new Map([[-2, {}]]);
+
+      const actions = getActions();
+      const advancedFilters = actions.find(a => a.title === 'Advanced Filters');
+
+      expect(advancedFilters?.icon).toBe(dhFilterFilled);
     });
 
     it('should include Clear Table Filters action', () => {
