@@ -186,6 +186,9 @@ export class DeephavenServerSideDatasource
     private readonly table: AgGridTableType
   ) {
     this.handleColumnGroupOpened = this.handleColumnGroupOpened.bind(this);
+    this.handleColumnRowGroupChanged =
+      this.handleColumnRowGroupChanged.bind(this);
+    this.handleColumnValueChanged = this.handleColumnValueChanged.bind(this);
     this.handleRowGroupOpened = this.handleRowGroupOpened.bind(this);
 
     this.viewSubscription = {
@@ -202,6 +205,14 @@ export class DeephavenServerSideDatasource
     this.gridApi = gridApi;
     gridApi.addEventListener('columnGroupOpened', this.handleColumnGroupOpened);
     gridApi.addEventListener('rowGroupOpened', this.handleRowGroupOpened);
+    gridApi.addEventListener(
+      'columnRowGroupChanged',
+      this.handleColumnRowGroupChanged
+    );
+    gridApi.addEventListener(
+      'columnValueChanged',
+      this.handleColumnValueChanged
+    );
   }
 
   getRows(params: IServerSideGetRowsParams): void {
@@ -284,6 +295,14 @@ export class DeephavenServerSideDatasource
     this.gridApi.removeEventListener(
       'rowGroupOpened',
       this.handleRowGroupOpened
+    );
+    this.gridApi.removeEventListener(
+      'columnRowGroupChanged',
+      this.handleColumnRowGroupChanged
+    );
+    this.gridApi.removeEventListener(
+      'columnValueChanged',
+      this.handleColumnValueChanged
     );
   }
 
@@ -821,6 +840,43 @@ export class DeephavenServerSideDatasource
         gridApi.refreshServerSide({ route: entry.route, purge: false });
       }, 0)
     );
+  }
+
+  /**
+   * A group row holds its group value and its aggregates in the same fields, so a column can't be both
+   * a row group and a value. Grouping by a value column stops aggregating it.
+   */
+  private handleColumnRowGroupChanged(): void {
+    const { gridApi } = this;
+    if (gridApi == null) {
+      return;
+    }
+    const rowGroupIds = new Set(
+      gridApi.getRowGroupColumns().map(column => column.getColId())
+    );
+    const overlapping = gridApi
+      .getValueColumns()
+      .filter(column => rowGroupIds.has(column.getColId()));
+    if (overlapping.length > 0) {
+      gridApi.removeValueColumns(overlapping);
+    }
+  }
+
+  /** Aggregating a row group column stops grouping by it, see `handleColumnRowGroupChanged` */
+  private handleColumnValueChanged(): void {
+    const { gridApi } = this;
+    if (gridApi == null) {
+      return;
+    }
+    const valueIds = new Set(
+      gridApi.getValueColumns().map(column => column.getColId())
+    );
+    const overlapping = gridApi
+      .getRowGroupColumns()
+      .filter(column => valueIds.has(column.getColId()));
+    if (overlapping.length > 0) {
+      gridApi.removeRowGroupColumns(overlapping);
+    }
   }
 
   private handleRowGroupOpened(event: RowGroupOpenedEvent): void {

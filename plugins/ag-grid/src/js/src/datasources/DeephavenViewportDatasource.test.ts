@@ -189,4 +189,18 @@ describe('DeephavenViewportDatasource', () => {
     );
     expect(table.close).not.toHaveBeenCalled();
   });
+
+  it('closes the viewport of the table when destroyed', async () => {
+    const subscription = { close: jest.fn() };
+    table.setViewport.mockReturnValue(subscription);
+    datasource.setViewportRange(0, 49);
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+
+    datasource.destroy();
+
+    expect(subscription.close).toHaveBeenCalled();
+    expect(table.close).not.toHaveBeenCalled();
+  });
 });

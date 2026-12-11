@@ -43,6 +43,8 @@ export function useWidgetFetch(
   useEffect(() => {
     let cancelled = false;
     let loadedTable: AgGridTableType | undefined;
+    // The previous table is closed by the cleanup, so stop showing it while fetching the new one
+    setResult(undefined);
     async function init() {
       log.debug('Fetching widget');
       const widget: DhType.Widget = await fetch();

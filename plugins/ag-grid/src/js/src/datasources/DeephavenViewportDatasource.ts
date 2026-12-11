@@ -56,6 +56,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
     lastRow: number;
   };
 
+  /** The viewport subscription of the current table, if it's a Table */
+  private viewportSubscription: DhType.TableViewportSubscription | null = null;
+
   /** Store the column keys from the last snapshot. This way we can tell when we need to update the pivot result columns. */
   private lastSnapshotColumnKeys: string[] = [];
 
@@ -384,8 +387,16 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
         sources: this.table.valueSources,
       });
     } else {
-      this.table.setViewport(firstRow, lastRow);
+      // A Table returns the same subscription for each call, a TreeTable returns nothing
+      this.viewportSubscription =
+        this.table.setViewport(firstRow, lastRow) ?? null;
     }
+  }
+
+  /** Stop the viewport of the current table, which may outlive the datasource */
+  private closeViewportSubscription(): void {
+    this.viewportSubscription?.close();
+    this.viewportSubscription = null;
   }
 
   private refreshViewport(): void {
@@ -472,6 +483,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   private setTable(table: AgGridTableType): void {
     log.debug('Setting table', table);
     this.stopTableListening(this.table);
+    if (table !== this.table) {
+      this.closeViewportSubscription();
+    }
     if (this.originalTable !== this.table && table !== this.table) {
       log.debug('Closing table', this.table);
       this.table.close();
@@ -483,8 +497,9 @@ export class DeephavenViewportDatasource implements IViewportDatasource {
   /** Close the tables created by the datasource. The table passed in is closed by its owner. */
   destroy(): void {
     log.debug('Destroying DeephavenViewportDatasource');
-    // The table outlives the datasource, so stop listening to it
+    // The table outlives the datasource, so stop listening to it and stop its viewport
     this.stopTableListening(this.table);
+    this.closeViewportSubscription();
     if (this.originalTable !== this.table) {
       this.table.close();
     }

@@ -60,6 +60,11 @@ export function getTreeColumnDef(groupColumns: string[]): ColDef {
       const groupName = getTreeGroupName(data, groupColumns);
       return `${depth}/${hasChildren}/${isExpanded}/${groupName}`;
     },
+    // Export and copy the group name rather than the tree state
+    valueFormatter: ({ data }) => {
+      const groupName = getTreeGroupName(data, groupColumns);
+      return groupName == null ? '' : String(groupName);
+    },
   };
 }
 

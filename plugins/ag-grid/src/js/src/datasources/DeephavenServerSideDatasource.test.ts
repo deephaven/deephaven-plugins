@@ -175,6 +175,10 @@ function createGridApi() {
     removeEventListener: jest.fn(),
     getColumnDef: jest.fn(),
     getRowNode: jest.fn((id: string) => nodes.get(id)),
+    getRowGroupColumns: jest.fn((): { getColId: () => string }[] => []),
+    getValueColumns: jest.fn((): { getColId: () => string }[] => []),
+    removeRowGroupColumns: jest.fn(),
+    removeValueColumns: jest.fn(),
     getPivotResultColumns: jest.fn(() => null),
     setPivotResultColumns: jest.fn(),
     autoSizeColumns: jest.fn(),
@@ -672,5 +676,24 @@ describe('DeephavenServerSideDatasource', () => {
       'columnGroupOpened',
       expect.any(Function)
     );
+  });
+
+  it('does not let a column be both a row group and a value', async () => {
+    const table = createTable([{ Sym: 'A' }], ['Sym']);
+    const datasource = new DeephavenServerSideDatasource(
+      dh,
+      table as unknown as DhType.Table
+    );
+    await getRows(datasource, api, makeRequest());
+    const sym = { getColId: () => 'Sym' };
+    api.getRowGroupColumns.mockReturnValue([sym]);
+    api.getValueColumns.mockReturnValue([sym]);
+
+    // The column that was changed last wins
+    api.fireEvent('columnRowGroupChanged', {});
+    expect(api.removeValueColumns).toHaveBeenCalledWith([sym]);
+
+    api.fireEvent('columnValueChanged', {});
+    expect(api.removeRowGroupColumns).toHaveBeenCalledWith([sym]);
   });
 });
