@@ -66,7 +66,8 @@ def panel(
         background_color: The background color of the element.
         UNSAFE_class_name: A CSS class to apply to the element.
         UNSAFE_style: A CSS style to apply to the element.
-        key: A unique identifier used by React to render elements in a list.
+        key: A unique identifier for the panel within its dashboard. A keyed panel keeps its place and state
+            in a saved layout when panels are added, removed or reordered.
 
     Returns:
         The rendered panel element.

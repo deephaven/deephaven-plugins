@@ -29,6 +29,7 @@ from .utils import (
     dict_shallow_equal,
     iterable_shallow_equal,
     is_iterable,
+    LazyDict,
     shallow_equal,
     wrap_callable,
     validate_key,

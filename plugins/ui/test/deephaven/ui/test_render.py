@@ -562,3 +562,59 @@ class RenderRestoreTestCase(BaseTestCase):
         self.assertTrue(_is_library_file(inspect.getfile(RenderContext)))
         self.assertFalse(_is_library_file(__file__))
         self.assertFalse(_is_library_file("<string>"))
+
+
+def is_alive(j_object: Any) -> bool:
+    if j_object.tryRetainReference():
+        j_object.dropReference()
+        return True
+    return False
+
+
+class RenderLivenessTestCase(BaseTestCase):
+    def make_child(self, built: List[Any]):
+        from deephaven import time_table
+        from deephaven.ui import component
+        from deephaven.ui.hooks import use_memo
+
+        def make_table():
+            t = time_table("PT1s")
+            built.append(t.j_table)
+            return t
+
+        @component
+        def child():
+            use_memo(make_table, [])
+
+        return child
+
+    def test_unmounting_child_releases_its_objects(self):
+        built: List[Any] = []
+        child = self.make_child(built)
+        shown = True
+
+        def parent():
+            return child() if shown else None
+
+        rc = make_render_context()
+        render_component(rc, parent)
+        self.assertEqual(len(built), 1)
+        self.assertTrue(is_alive(built[0]))
+
+        shown = False
+        rc.mark_dirty()
+        render_component(rc, parent)
+        self.assertFalse(is_alive(built[0]))
+
+        rc.unmount()
+
+    def test_unmount_releases_objects(self):
+        built: List[Any] = []
+        child = self.make_child(built)
+
+        rc = make_render_context()
+        render_component(rc, lambda: child())
+        self.assertTrue(is_alive(built[0]))
+
+        rc.unmount()
+        self.assertFalse(is_alive(built[0]))

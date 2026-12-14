@@ -228,7 +228,7 @@ class JsBaseTableProxy<T extends ProxyableTable, R> {
       return viewportSubscription as unknown as R;
     }
     return new Proxy(viewportSubscription, {
-      get: (target, prop, receiver) => {
+      get: (target, prop) => {
         // Need to proxy setViewport on the subscription in case it is changed
         // without creating an entirely new subscription
         if (prop === 'setViewport') {
@@ -247,7 +247,10 @@ class JsBaseTableProxy<T extends ProxyableTable, R> {
             return target.setViewport(first, last, proxyAllColumns, interval);
           };
         }
-        return Reflect.get(target, prop, receiver);
+        // Bind methods to the real subscription. The JS API tracks subscriptions by identity, e.g. close()
+        // un-retains `this`, so calling it on the proxy would leave the subscription's table retained forever.
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
       },
     }) as unknown as R;
   }

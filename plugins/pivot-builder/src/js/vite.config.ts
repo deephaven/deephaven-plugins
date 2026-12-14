@@ -26,6 +26,8 @@ export default defineConfig(({ mode }) => ({
       // (`ReactFontAwesome`) re-exports.
       external: [
         'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
         'react-dom',
         '@deephaven/components',
         '@deephaven/dashboard',

@@ -1,8 +1,7 @@
 from __future__ import annotations
-from collections import UserDict
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Literal, Any, Callable, Mapping, NoReturn, Union
+from typing import Literal, Any, Callable, Mapping, NoReturn, Union, cast, overload
 import logging
 from deephaven.table import Table, RollupTable, TreeTable
 from ..elements import Element, resolve
@@ -14,13 +13,15 @@ from ..types import (
     ColumnGroup,
     ColumnName,
     ColumnPressCallback,
+    ContextMenuActionParams,
+    ContextMenuItem,
     QuickFilterExpression,
     RowPressCallback,
     ResolvableContextMenuItem,
     SelectionChangeCallback,
     TableLike,
 )
-from .._internal import dict_to_react_props, validate_key, wrap_callable
+from .._internal import LazyDict, dict_to_react_props, validate_key, wrap_callable
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,8 @@ TableSortMapping = Mapping[str, Any]
 TableSortLike = Union[ColumnName, TableSort, TableSortMapping]
 QuickFiltersChangeCallback = Callable[[dict[ColumnName, QuickFilterExpression]], None]
 SortsChangeCallback = Callable[[list[TableSortMapping]], None]
+# Context menu data as sent by the client, before _add_selected_rows enriches it.
+_RawContextMenuData = Mapping[str, Any]
 
 
 @dataclass
@@ -455,50 +458,16 @@ def _resolve_keyed_selection(
     return _snapshot_selection(filtered)
 
 
-class _ContextMenuData(UserDict[str, Any]):
-    """Callback data whose ``selected_rows`` Table is resolved on first access.
-
-    Resolving a selection slices/filters and snapshots the table, and is subject to
-    ``_MAX_SELECTED_ROWS``. Most callbacks never look at the selection, so doing that
-    work eagerly would both waste time and reject large selections for actions that
-    do not care about them.
-
-    Based on ``UserDict`` rather than ``dict`` so every lookup (``get``, ``pop``,
-    ``values``, ``copy``...) goes through ``__getitem__`` and resolves lazily.
-
-    Note ``keys()``, ``items()`` and iteration only include ``selected_rows`` once it
-    has been accessed, since listing it would force the resolution this class exists
-    to avoid.
-    """
-
-    def __init__(
-        self, data: dict[str, Any] | None = None, resolver: Any = None
-    ) -> None:
-        # Optional because UserDict operators such as `|` rebuild with one argument.
-        self._resolver = resolver
-        super().__init__(data)
-
-    def __getitem__(self, key: str) -> Any:
-        if (
-            key == "selected_rows"
-            and key not in self.data
-            and self._resolver is not None
-        ):
-            self.data[key] = self._resolver()
-        return super().__getitem__(key)
-
-    def __contains__(self, key: object) -> bool:
-        return key in self.data or (
-            key == "selected_rows" and self._resolver is not None
-        )
-
-
-def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> _ContextMenuData:
+def _add_selected_rows(
+    data: _RawContextMenuData, tbl: TableLike | UriElement
+) -> ContextMenuActionParams:
     """Enrich a context menu callback data dict with a ``selected_rows`` Table.
 
     Pops the internal ``_table``, ``_visible_columns``, ``selected_ranges`` and
     ``selected_keys`` entries from *data* and exposes the selection as
-    ``data["selected_rows"]``, resolved lazily on first access.
+    ``data["selected_rows"]``, resolved lazily on first access. Resolving slices or
+    filters and snapshots the table and is subject to ``_MAX_SELECTED_ROWS``; most
+    actions never read the selection, so they skip that work and the size guard.
 
     Keyed tables (created with ``with_keys``) send ``selected_keys`` and are matched
     by value; all other tables send ``selected_ranges`` and are matched by position.
@@ -554,13 +523,32 @@ def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> _ContextMenuD
         # Apply column order/visibility to match what the user sees.
         return selected_rows.view(visible_columns) if visible_columns else selected_rows
 
-    return _ContextMenuData(data, resolve)
+    # This cast is necessary because type checkers do not accept a dict subclass
+    # as a TypedDict.
+    return cast(ContextMenuActionParams, LazyDict(data, {"selected_rows": resolve}))
+
+
+# ResolvableContextMenuItem is a union of static items and generators, so pyright
+# cannot verify that wrapped_generator returns only static items. This overload
+# lets pyright match a static item argument to a static item return.
+@overload
+def _wrap_context_menu_item(
+    item: ContextMenuItem, tbl: TableLike | UriElement
+) -> ContextMenuItem:
+    ...
+
+
+@overload
+def _wrap_context_menu_item(
+    item: ResolvableContextMenuItem, tbl: TableLike | UriElement
+) -> ResolvableContextMenuItem:
+    ...
 
 
 def _wrap_context_menu_item(
     item: ResolvableContextMenuItem,
     tbl: TableLike | UriElement,
-) -> Any:
+) -> ResolvableContextMenuItem:
     """Wrap a context menu item so its callbacks receive ``selected_rows`` instead of raw ``selected_ranges``.
 
     Handles all three item shapes:
@@ -580,21 +568,26 @@ def _wrap_context_menu_item(
     Returns:
         A wrapped version of *item* with the same shape.
     """
-    if callable(item) and not isinstance(item, dict):
+    if callable(item):
 
-        def wrapped_generator(data: Any, _item: Any = item) -> Any:
-            result = _item(_add_selected_rows(data, tbl))
+        def wrapped_generator(
+            data: _RawContextMenuData,
+        ) -> ContextMenuItem | list[ContextMenuItem] | None:
+            result = item(_add_selected_rows(data, tbl))
             if isinstance(result, list):
                 return [_wrap_context_menu_item(r, tbl) for r in result]
             return _wrap_context_menu_item(result, tbl) if result is not None else None
 
         return wrapped_generator
     elif isinstance(item, dict):
-        wrapped = dict(item)
+        wrapped = item.copy()
         if "action" in wrapped and callable(wrapped["action"]):
-            wrapped["action"] = lambda data, _a=wrapped["action"]: _a(
-                _add_selected_rows(data, tbl)
-            )
+            action = wrapped["action"]
+
+            def wrapped_action(data: _RawContextMenuData) -> None:
+                action(_add_selected_rows(data, tbl))
+
+            wrapped["action"] = wrapped_action
         if "actions" in wrapped and isinstance(wrapped["actions"], list):
             wrapped["actions"] = [
                 _wrap_context_menu_item(a, tbl) for a in wrapped["actions"]

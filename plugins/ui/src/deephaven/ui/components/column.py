@@ -16,6 +16,7 @@ def column(
         *children: Elements to render in the column.
         width: The percent width of the column relative to other children of its parent. If not provided, the column will be sized automatically.
         key: A unique identifier used by React to render elements in a list.
+            Also part of the identity of every keyed panel inside the column.
 
     Returns:
         The rendered column element.
