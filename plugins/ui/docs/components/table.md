@@ -712,6 +712,8 @@ t = selected_keys_example()
 
 The selection is resolved the first time you access `selected_rows`, so actions that never read it cost nothing.
 
+Because `selected_rows` is lazy, it is not included when you iterate over `data` or convert it to a plain dictionary (for example, with `{**data}` or `dict(data)`) until you have read it. To pass the full dictionary elsewhere, read `data["selected_rows"]` first, or use `data.copy()`, which keeps `selected_rows` lazy in the copy.
+
 A few limits apply:
 
 - Selections larger than 10,000 rows raise a `ValueError`. Narrow the selection before acting on it.
