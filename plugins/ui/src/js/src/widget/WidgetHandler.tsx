@@ -95,11 +95,15 @@ export interface WidgetHandlerProps {
   renderErrorDocument?: (
     error: NonNullable<unknown>
   ) => JSX.Element | JSX.Element[] | null;
+
+  /** Triggered when the widget status changes */
+  onStatusChange?: (status: WidgetStatus) => void;
 }
 
 function WidgetHandler({
   onClose,
   onDataChange = EMPTY_FUNCTION,
+  onStatusChange,
   widgetDescriptor,
   initialData: initialDataProp,
   id,
@@ -596,6 +600,13 @@ function WidgetHandler({
     }
     return { status: 'ready', descriptor: widgetDescriptor };
   }, [error, widgetDescriptor, isLoading]);
+
+  useEffect(
+    function emitStatusChange() {
+      onStatusChange?.(widgetStatus);
+    },
+    [onStatusChange, widgetStatus]
+  );
 
   return renderedDocument != null ? (
     <NavigateContext.Provider value={handleNavigate}>

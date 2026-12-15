@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useDhId } from '@deephaven/dashboard';
 import { type UriVariableDescriptor } from '@deephaven/jsapi-bootstrap';
 import type { dh } from '@deephaven/jsapi-types';
@@ -9,6 +9,14 @@ import {
 import { nanoid } from 'nanoid';
 import { type WidgetData, type WidgetDataUpdate } from './widget/WidgetTypes';
 import WidgetHandler from './widget/WidgetHandler';
+import { type WidgetStatus } from './layout/WidgetStatusContext';
+import {
+  usePendingContent,
+  usePendingContentState,
+} from './layout/PendingContentContext';
+import PendingContentProvider from './layout/PendingContentProvider';
+import PendingContentFilterView from './layout/PendingContentFilterView';
+import unclaimedEntryFilter from './layout/UnclaimedEntryFilter';
 
 type UIComponentProps = WidgetComponentProps<dh.Widget> & {
   // Might be loading a URI resolved widget...
@@ -42,6 +50,16 @@ export function UIComponent(props: UIComponentProps): JSX.Element | null {
     [setWidgetData]
   );
 
+  const [isWidgetReady, setIsWidgetReady] = useState(false);
+  const handleStatusChange = useCallback((status: WidgetStatus) => {
+    setIsWidgetReady(status.status === 'ready');
+  }, []);
+
+  // A widget nested in another, e.g. from a URI, saves its state with the content around it,
+  // so it reports to the content filtering it instead of filtering it itself
+  const isNested = usePendingContentState() != null;
+  usePendingContent(isNested && !isWidgetReady);
+
   const descriptor = uri ?? widgetDescriptor;
   if (descriptor == null) {
     throw new Error('No widget descriptor');
@@ -58,14 +76,27 @@ export function UIComponent(props: UIComponentProps): JSX.Element | null {
     []
   );
 
-  return (
+  const content = (
     <WidgetHandler
       widgetDescriptor={descriptor}
       initialData={widgetData}
       onDataChange={handleDataChange}
+      onStatusChange={handleStatusChange}
       renderEmptyDocument={renderEmptyDocument}
       id={id}
     />
+  );
+
+  if (isNested) {
+    return content;
+  }
+
+  // Removes saved state no component claims, once this widget and anything in it that loads on its own are ready
+  return (
+    <PendingContentProvider isPending={!isWidgetReady}>
+      <PendingContentFilterView filter={unclaimedEntryFilter} />
+      {content}
+    </PendingContentProvider>
   );
 }
 
