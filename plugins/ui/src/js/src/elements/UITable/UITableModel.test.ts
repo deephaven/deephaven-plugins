@@ -257,3 +257,91 @@ describe('Read only', () => {
     expect(model.isColumnSortable(0)).toBe(false);
   });
 });
+
+describe('Selection keys', () => {
+  function makeBaseModel(
+    overrides: Partial<IrisGridTableModel> & {
+      showExtraGroupColumn?: boolean;
+    } = {}
+  ): IrisGridTableModel {
+    return TestUtils.createMockProxy<IrisGridTableModel>({
+      columns: [
+        { name: 'column0', type: 'string' },
+        { name: 'column1', type: 'int' },
+      ] as dh.Column[],
+      selectionKeyColumnIndices: [],
+      hasUniqueSelectionKeys: false,
+      // Not a tree model; `isIrisGridTreeTableModel` checks this property
+      showExtraGroupColumn: undefined,
+      ...overrides,
+    } as Partial<IrisGridTableModel>);
+  }
+
+  function makeModel(
+    model: IrisGridTableModel,
+    selectionKeys: { columns: string[]; isUnique: boolean } | null
+  ): UITableModel {
+    return new UITableModel({
+      dh: MOCK_DH,
+      model,
+      format: [],
+      displayNameMap: {},
+      selectionKeys,
+    });
+  }
+
+  test('uses the ui.table key columns', () => {
+    const model = makeModel(makeBaseModel(), {
+      columns: ['column1'],
+      isUnique: true,
+    });
+    expect(model.selectionKeyColumnIndices).toEqual([1]);
+    expect(model.hasUniqueSelectionKeys).toBe(true);
+  });
+
+  test('defers to the base model when no keys are set', () => {
+    const model = makeModel(
+      makeBaseModel({
+        selectionKeyColumnIndices: [0],
+        hasUniqueSelectionKeys: true,
+      }),
+      null
+    );
+    expect(model.selectionKeyColumnIndices).toEqual([0]);
+    expect(model.hasUniqueSelectionKeys).toBe(true);
+  });
+
+  test('defers to the base model for tree tables', () => {
+    const model = makeModel(makeBaseModel({ showExtraGroupColumn: false }), {
+      columns: ['column1'],
+      isUnique: true,
+    });
+    expect(model.selectionKeyColumnIndices).toEqual([]);
+    expect(model.hasUniqueSelectionKeys).toBe(false);
+  });
+
+  test('throws when a key column is not found', () => {
+    const model = makeModel(makeBaseModel(), {
+      columns: ['missing'],
+      isUnique: false,
+    });
+    expect(() => model.selectionKeyColumnIndices).toThrow(
+      'Selection key column not found: missing'
+    );
+  });
+
+  test('base model methods see the ui.table key columns', () => {
+    const model = makeModel(
+      makeBaseModel({
+        // Stands in for the base model's keyed methods, which read `this.selectionKeyColumnIndices`
+        fetchKeyValuesForRowRanges: function fetchKeyValuesForRowRanges(
+          this: IrisGridTableModel
+        ) {
+          return this.selectionKeyColumnIndices;
+        } as unknown as IrisGridTableModel['fetchKeyValuesForRowRanges'],
+      }),
+      { columns: ['column1', 'column0'], isUnique: false }
+    );
+    expect(model.fetchKeyValuesForRowRanges([])).toEqual([1, 0]);
+  });
+});

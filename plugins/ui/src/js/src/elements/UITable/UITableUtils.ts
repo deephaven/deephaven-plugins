@@ -127,6 +127,10 @@ export type UITableProps = StyleProps & {
   hiddenColumns?: string[];
   columnGroups?: dh.ColumnGroup[];
   columnDisplayNames?: Record<ColumnName, string>;
+  /** Key columns for keyed selection, overriding the table's own key columns. */
+  keyColumns?: ColumnName[];
+  /** Whether each key in `keyColumns` identifies at most one row. */
+  uniqueKeys?: boolean;
   density?: 'compact' | 'regular' | 'spacious';
   contextMenu?: ResolvableUIContextItem | ResolvableUIContextItem[];
   contextHeaderMenu?: ResolvableUIContextItem | ResolvableUIContextItem[];

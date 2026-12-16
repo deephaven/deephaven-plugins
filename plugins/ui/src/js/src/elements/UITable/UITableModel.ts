@@ -16,11 +16,13 @@ import {
   type IrisGridTableModel,
   type IrisGridThemeType,
   isIrisGridTableModelTemplate,
+  isIrisGridTreeTableModel,
+  isKeyedGridModel,
   type UIRow,
 } from '@deephaven/iris-grid';
 import { TableUtils } from '@deephaven/jsapi-utils';
 import { type dh as DhType } from '@deephaven/jsapi-types';
-import { ensureArray } from '@deephaven/utils';
+import { EMPTY_ARRAY, ensureArray } from '@deephaven/utils';
 import type {
   ColorGradient,
   FormattingRule,
@@ -37,6 +39,12 @@ import JsTreeTableProxy from './JsTreeTableProxy';
 import { resolveNamedScale } from './ColorScales';
 import { interpolateColor, normalizeValue } from '../utils/HeatmapUtils';
 
+/** Key columns set by `ui.table`, used instead of the table's own key columns. */
+export type UITableSelectionKeys = {
+  columns: readonly ColumnName[];
+  isUnique: boolean;
+};
+
 /**
  * Create a UITableModel.
  * @param dh The JS API object
@@ -44,6 +52,7 @@ import { interpolateColor, normalizeValue } from '../utils/HeatmapUtils';
  * @param layoutHints Layout hints for the table
  * @param format Format rules for the table
  * @param displayNameMap Column display name mappings
+ * @param selectionKeys Key columns for keyed selection, or null to use the table's own
  * @returns Promise resolving to a new UITableModel
  */
 export async function makeUiTableModel(
@@ -51,7 +60,8 @@ export async function makeUiTableModel(
   baseTableProp: DhType.Table | DhType.TreeTable,
   layoutHints: UITableLayoutHints,
   format: FormattingRule[],
-  displayNameMap: Record<string, string>
+  displayNameMap: Record<string, string>,
+  selectionKeys: UITableSelectionKeys | null = null
 ): Promise<UITableModel> {
   // TreeTable (includes rollup tables) supports copy() but does NOT support
   // naturalJoin() or getTotalsTable(), so databars/heatmaps with auto min/max
@@ -284,6 +294,7 @@ export async function makeUiTableModel(
     model: baseModel,
     format,
     displayNameMap,
+    selectionKeys,
   });
 }
 
@@ -325,16 +336,20 @@ class UITableModel extends IrisGridModel {
 
   private sortsReadOnly = false;
 
+  private selectionKeys: UITableSelectionKeys | null;
+
   constructor({
     dh,
     model,
     format,
     displayNameMap,
+    selectionKeys = null,
   }: {
     dh: typeof DhType;
     model: IrisGridModel;
     format: FormattingRule[];
     displayNameMap: Record<string, string>;
+    selectionKeys?: UITableSelectionKeys | null;
   }) {
     super(dh);
 
@@ -342,6 +357,7 @@ class UITableModel extends IrisGridModel {
     this.displayNameMap = displayNameMap;
 
     this.format = format;
+    this.selectionKeys = selectionKeys;
 
     // eslint-disable-next-line no-constructor-return
     return new Proxy(this, {
@@ -404,6 +420,54 @@ class UITableModel extends IrisGridModel {
 
   setColorMap(colorMap: Map<string, string>): void {
     this.colorMap = colorMap;
+  }
+
+  /**
+   * The `ui.table` key columns, or null when they do not apply. They do not apply
+   * to a rollup or tree, including one the user creates from the UI, whose rows
+   * are aggregates.
+   */
+  private get activeSelectionKeys(): UITableSelectionKeys | null {
+    return isIrisGridTreeTableModel(this.model) ? null : this.selectionKeys;
+  }
+
+  private getMemoizedSelectionKeyColumnIndices = memoizeClear(
+    (
+      columns: readonly DhType.Column[],
+      keyColumns: readonly ColumnName[]
+    ): readonly ModelIndex[] =>
+      keyColumns.map(name => {
+        const index = columns.findIndex(column => column.name === name);
+        if (index < 0) {
+          throw new Error(`Selection key column not found: ${name}`);
+        }
+        return index;
+      }),
+    { max: 1 }
+  );
+
+  // Overrides the key columns read from the table's `keyColumns` attribute. The
+  // inner model's keyed methods run with `this` bound to this proxy, so they see
+  // these overrides too.
+  get selectionKeyColumnIndices(): readonly ModelIndex[] {
+    const keys = this.activeSelectionKeys;
+    if (keys == null) {
+      return isKeyedGridModel(this.model)
+        ? this.model.selectionKeyColumnIndices
+        : EMPTY_ARRAY;
+    }
+    return this.getMemoizedSelectionKeyColumnIndices(
+      this.columns,
+      keys.columns
+    );
+  }
+
+  get hasUniqueSelectionKeys(): boolean {
+    const keys = this.activeSelectionKeys;
+    if (keys == null) {
+      return isKeyedGridModel(this.model) && this.model.hasUniqueSelectionKeys;
+    }
+    return keys.isUnique;
   }
 
   setQuickFiltersReadOnly(isReadOnly: boolean): void {

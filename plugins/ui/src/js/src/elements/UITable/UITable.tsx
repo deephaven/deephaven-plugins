@@ -75,7 +75,7 @@ import UITableContextMenuHandler, {
   getSelectedKeys,
 } from './UITableContextMenuHandler';
 import type UITableModel from './UITableModel';
-import { makeUiTableModel } from './UITableModel';
+import { makeUiTableModel, type UITableSelectionKeys } from './UITableModel';
 import { type UITableLayoutHints } from './JsTableProxy';
 import { useExportedObject } from '../hooks';
 import WidgetErrorView from '../../widget/WidgetErrorView';
@@ -116,12 +116,14 @@ function useUITableModel({
   layoutHints,
   format,
   columnDisplayNames,
+  selectionKeys,
 }: {
   dh: typeof DhType | null;
   table: DhType.Table | DhType.TreeTable | null;
   layoutHints: UITableLayoutHints;
   format: FormattingRule[];
   columnDisplayNames: Record<string, string>;
+  selectionKeys: UITableSelectionKeys | null;
 }): UITableModel | undefined {
   const [model, setModel] = useState<UITableModel>();
   const [throwError, clearError] = useThrowError();
@@ -139,7 +141,8 @@ function useUITableModel({
           table,
           layoutHints,
           format,
-          columnDisplayNames
+          columnDisplayNames,
+          selectionKeys
         );
         if (!isCancelled) {
           clearError();
@@ -165,6 +168,7 @@ function useUITableModel({
     layoutHints,
     format,
     columnDisplayNames,
+    selectionKeys,
     clearError,
     throwError,
   ]);
@@ -232,6 +236,8 @@ export function UITable({
   hiddenColumns,
   columnGroups,
   columnDisplayNames = EMPTY_OBJECT,
+  keyColumns,
+  uniqueKeys = false,
   density,
   contextMenu = EMPTY_ARRAY as unknown as ResolvableUIContextItem[],
   contextHeaderMenu,
@@ -364,12 +370,26 @@ export function UITable({
     return newColorMap;
   }, [theme, format]);
 
+  // Compare by value so a re-render with the same keys does not rebuild the model
+  const keyColumnsKey = keyColumns == null ? null : JSON.stringify(keyColumns);
+  const selectionKeys = useMemo(
+    () =>
+      keyColumnsKey == null
+        ? null
+        : {
+            columns: JSON.parse(keyColumnsKey) as string[],
+            isUnique: uniqueKeys,
+          },
+    [keyColumnsKey, uniqueKeys]
+  );
+
   const model = useUITableModel({
     dh,
     table,
     layoutHints,
     format,
     columnDisplayNames,
+    selectionKeys,
   });
   const columns = model?.columns ?? EMPTY_ARRAY;
 
