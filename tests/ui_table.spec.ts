@@ -116,6 +116,48 @@ test('UI table on_selection_change', async ({ page }) => {
   await expect(page.getByText('Selection: None')).toBeVisible();
 });
 
+/**
+ * Opens a keyed selection panel, clicks row 3, and asserts the Idx values that
+ * on_selection_change received.
+ */
+async function expectKeyedSelectionChange(
+  page: Page,
+  panel: string,
+  expected: string
+) {
+  await gotoPage(page, '');
+  await openPanel(page, panel, SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE);
+
+  const panelEl = page.locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE);
+  const grid = panelEl.locator('.iris-grid');
+
+  await clickGridRow(grid, 3);
+  await expect(panelEl.getByText(`Selection: ${expected}`)).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(panelEl.getByText('Selection: None')).toBeVisible();
+}
+
+test('UI table on_selection_change with table keys', async ({ page }) => {
+  // Every row with the clicked row's Sym is selected
+  await expectKeyedSelectionChange(page, 't_selection_server_keys', '3, 7, 11');
+});
+
+test('UI table on_selection_change with ui.table keys', async ({ page }) => {
+  await expectKeyedSelectionChange(page, 't_selection_ui_keys', '3, 7, 11');
+});
+
+test('UI table on_selection_change with ui.table unique keys', async ({
+  page,
+}) => {
+  await expectKeyedSelectionChange(page, 't_selection_ui_unique_keys', '3');
+});
+
+test('UI table keys override table keys', async ({ page }) => {
+  // The table is keyed on Sym, but ui.table keys it on the unique Idx
+  await expectKeyedSelectionChange(page, 't_selection_ui_keys_override', '3');
+});
+
 test('UI table with rollup table', async ({ page }) => {
   await gotoPage(page, '');
   await openPanel(page, 't_rollup', SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE);
@@ -366,6 +408,10 @@ test('UI table context menu selection', async ({ page }) => {
 
 test('UI table context menu selection with keys', async ({ page }) => {
   await expectContextMenuSelection(page, 't_context_menu_keyed_selection');
+});
+
+test('UI table context menu selection with ui.table keys', async ({ page }) => {
+  await expectContextMenuSelection(page, 't_context_menu_ui_keyed_selection');
 });
 
 test('UI table sends long and Instant values to Python as ints', async ({
