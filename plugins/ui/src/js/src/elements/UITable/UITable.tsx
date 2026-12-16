@@ -52,7 +52,6 @@ import Log from '@deephaven/log';
 import { getSettings, type RootState } from '@deephaven/redux';
 import {
   type GridMouseHandler,
-  type GridRange,
   type GridState,
   type KeyHandler,
   type Selection,
@@ -421,7 +420,13 @@ export function UITable({
   const irisGridRef = useRef<IrisGridType | null>(irisGrid);
   irisGridRef.current = irisGrid;
 
-  const [selection, setSelection] = useState<readonly GridRange[]>([]);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  // `selectedRanges` is deprecated in favor of `selection`. Keep passing it for
+  // table plugins that still use it; only a RangedSelection has row ranges.
+  const selectedRanges = useMemo(
+    () => asRangedSelection(selection)?.toRanges() ?? EMPTY_ARRAY,
+    [selection]
+  );
 
   const {
     Plugin,
@@ -432,7 +437,8 @@ export function UITable({
     model,
     irisGridRef,
     irisGridUtils: utils ?? undefined,
-    selectedRanges: selection,
+    selectedRanges,
+    selection,
   });
 
   const [dehydratedState, setDehydratedState] = usePersistentState<
@@ -768,7 +774,7 @@ export function UITable({
         return;
       }
 
-      // IrisGrid resolves pending ranges, then reports the resolved selection
+      // For a keyed selection, the ranges may be pending. This handler is called again when they resolve.
       if (
         gridSelection instanceof KeyedSelection &&
         gridSelection.pendingRanges.length > 0
@@ -776,8 +782,7 @@ export function UITable({
         return;
       }
 
-      // Keyed selections have no row ranges to pass to table plugins
-      setSelection(asRangedSelection(gridSelection)?.toRanges() ?? EMPTY_ARRAY);
+      setSelection(gridSelection);
       onSelectionChange(
         getSelectionDataMap(
           gridSelection,

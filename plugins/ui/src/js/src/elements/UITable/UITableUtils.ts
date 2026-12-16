@@ -316,19 +316,21 @@ export function getSelectionDataMap(
   const { metrics } = irisGrid.state;
   assertNotNull(metrics);
   const { top, bottomViewport } = metrics;
+  // bottomViewport extends past the last row when the table is shorter than the viewport
   const bottom = Math.min(bottomViewport, model.rowCount - 1);
   const { columnCount } = model;
 
   const dataMaps: RowDataMap[] = [];
   for (let row = top; row <= bottom; row += 1) {
-    // Check every column, not just visible ones, since a selected cell may be
-    // scrolled out of view horizontally
+    // Check all columns, as selected cells may be scrolled away.
     for (let column = 0; column < columnCount; column += 1) {
+      // Use isCellSelected rather than isRowSelected to detect partial selections.
       if (selection.isCellSelected(column, row)) {
         const modelRow = irisGrid.getModelRow(row);
         if (modelRow != null) {
           dataMaps.push(getRowDataMap(modelRow, model, columnNames));
         }
+        // One selected cell is enough to send the row
         break;
       }
     }
