@@ -889,6 +889,9 @@ export function augmentPivotBuilderModel(
   };
 
   const applyPivotConfig = (config: PivotConfig | null): void => {
+    // Sanitize row/column keys + aggregations against the live schema before
+    // building. `current` keeps the raw config (persistence intent); only the
+    // build inputs are sanitized.
     const sanitized = config != null ? sanitizePivotBuild(config) : null;
     const columnTypes = pivotColumnTypes(sanitized);
     if (
@@ -909,9 +912,6 @@ export function augmentPivotBuilderModel(
       return;
     }
 
-    // Sanitize row/column keys + aggregations against the live schema before
-    // building. `current` already holds the raw config (persistence intent);
-    // only the build inputs are sanitized.
     if (sanitized.isEmpty) {
       // Defense-in-depth: `applyPivotBuilderConfigInternal` now routes any
       // all-keys-stale pivot away from this setter before it's ever called
