@@ -1182,6 +1182,16 @@ export function augmentPivotBuilderModel(
     reapplyOnSchemaChange
   );
 
+  const hostClose = proxy.close.bind(proxy);
+  Object.defineProperty(proxy, 'close', {
+    configurable: true,
+    value: (): void => {
+      // Drop a pending PivotService probe; the host only cancels `modelPromise`
+      schemaReapplyToken += 1;
+      hostClose();
+    },
+  });
+
   Object.defineProperty(proxy, 'rollupConfig', {
     configurable: true,
     enumerable: true,

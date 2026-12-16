@@ -188,6 +188,12 @@ class FakeHostModel {
     this.listeners.set(type, set);
   }
 
+  closeCount = 0;
+
+  close(): void {
+    this.closeCount += 1;
+  }
+
   removeEventListener(type: string, fn: Listener): void {
     this.listeners.get(type)?.delete(fn);
   }
@@ -1225,6 +1231,30 @@ describe('schema change re-apply', () => {
       await flushMicrotasks();
 
       expect(proxy.pivotConfig).not.toBeNull();
+    });
+
+    it('does not rebuild when the model closes during the PivotService check', async () => {
+      let resolveProbe: (widget: DhType.Widget) => void = () => undefined;
+      const getPspWidget = jest.fn(
+        () =>
+          new Promise<DhType.Widget>(resolve => {
+            resolveProbe = resolve;
+          })
+      );
+      const { proxy, host, original } = await hydrate(getPspWidget);
+      const setNextModel = jest.spyOn(host, 'setNextModel');
+      original.table.columns.push(col('Foo', STRING));
+      columnsChanged(host);
+      expect(getPspWidget).toHaveBeenCalled();
+
+      proxy.close();
+      resolveProbe({} as DhType.Widget);
+      await flushMicrotasks();
+      await flushMicrotasks();
+
+      expect(host.closeCount).toBe(1);
+      expect(setNextModel).not.toHaveBeenCalled();
+      expect(proxy.pivotConfig).toBeNull();
     });
 
     it("keeps the user's newer config when the PivotService check finishes late", async () => {
