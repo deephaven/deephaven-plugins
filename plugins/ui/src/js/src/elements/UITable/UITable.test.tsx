@@ -13,6 +13,7 @@ import {
   type ResolvableContextAction,
 } from '@deephaven/components';
 import { UITable } from './UITable';
+import { makeUiTableModel } from './UITableModel';
 import { stringifyWithReferences } from '../../widget/ReferenceUtils';
 
 const mockEmit = jest.fn();
@@ -56,13 +57,16 @@ jest.mock('./UITableModel', () => ({
   makeUiTableModel: jest.fn(() => Promise.resolve(mockModel)),
 }));
 
+// Stable across renders like the real hook, so the model is not rebuilt each render
+const mockExportedObject = {
+  widget: {},
+  api: {},
+  isLoading: false,
+  error: null,
+};
+
 jest.mock('../hooks', () => ({
-  useExportedObject: () => ({
-    widget: {},
-    api: {},
-    isLoading: false,
-    error: null,
-  }),
+  useExportedObject: () => mockExportedObject,
 }));
 
 const mockPluginAction = { title: 'Plugin action', action: jest.fn() };
@@ -512,5 +516,64 @@ describe('context menu table', () => {
     const actions = await renderAndGetActions();
 
     expect(actions[actions.length - 1]).toBe(mockPluginAction);
+  });
+});
+
+describe('UITable key columns', () => {
+  const baseProps = {
+    table: mockExportedTable,
+    showSearch: false,
+    showQuickFilters: false,
+    showGroupingColumn: false,
+    reverse: false,
+  };
+
+  function lastSelectionKeys() {
+    const { calls } = jest.mocked(makeUiTableModel).mock;
+    return calls[calls.length - 1][5];
+  }
+
+  it('passes no selection keys when key columns are not set', async () => {
+    // eslint-disable-next-line react/jsx-props-no-spreading
+    await act(async () => render(<UITable {...baseProps} />));
+    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalled());
+    expect(lastSelectionKeys()).toBeNull();
+  });
+
+  it('passes the key columns to the model', async () => {
+    await act(async () =>
+      render(
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        <UITable {...baseProps} keyColumns={['A', 'B']} uniqueKeys />
+      )
+    );
+    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalled());
+    expect(lastSelectionKeys()).toEqual({
+      columns: ['A', 'B'],
+      isUnique: true,
+    });
+  });
+
+  it('rebuilds the model only when the key columns change', async () => {
+    let rerender: ReturnType<typeof render>['rerender'] | undefined;
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      ({ rerender } = render(<UITable {...baseProps} keyColumns={['A']} />));
+    });
+    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(1));
+
+    // A new array with the same keys, as sent by each server render
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      rerender?.(<UITable {...baseProps} keyColumns={['A']} />);
+    });
+    expect(makeUiTableModel).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      rerender?.(<UITable {...baseProps} keyColumns={['B']} />);
+    });
+    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(2));
+    expect(lastSelectionKeys()).toEqual({ columns: ['B'], isUnique: false });
   });
 });
