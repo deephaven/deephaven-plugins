@@ -21,6 +21,7 @@ import {
   type DehydratedIrisGridState,
   type DehydratedGridState,
   isIrisGridTableModelTemplate,
+  KeyedSelection,
   type ReadonlyQuickFilterMap,
 } from '@deephaven/iris-grid';
 import {
@@ -54,11 +55,13 @@ import {
   type GridRange,
   type GridState,
   type KeyHandler,
+  type Selection,
 } from '@deephaven/grid';
 import { EMPTY_ARRAY, ensureArray } from '@deephaven/utils';
 import { useDebouncedCallback } from '@deephaven/react-hooks';
 import {
   type FormattingRule,
+  asRangedSelection,
   getAggregationOperation,
   getSelectionDataMap,
   getUITableQuickFilters,
@@ -760,20 +763,29 @@ export function UITable({
   ]);
 
   const handleSelectionChanged = useCallback(
-    async (ranges: readonly GridRange[]) => {
+    (gridSelection: Selection) => {
       if (model == null || irisGrid == null || onSelectionChange == null) {
         return;
       }
 
-      const selected = getSelectionDataMap(
-        ranges,
-        model,
-        irisGrid,
-        alwaysFetchColumnsPropArray
-      );
+      // IrisGrid resolves pending ranges, then reports the resolved selection
+      if (
+        gridSelection instanceof KeyedSelection &&
+        gridSelection.pendingRanges.length > 0
+      ) {
+        return;
+      }
 
-      setSelection(ranges);
-      onSelectionChange(selected);
+      // Keyed selections have no row ranges to pass to table plugins
+      setSelection(asRangedSelection(gridSelection)?.toRanges() ?? EMPTY_ARRAY);
+      onSelectionChange(
+        getSelectionDataMap(
+          gridSelection,
+          model,
+          irisGrid,
+          alwaysFetchColumnsPropArray
+        )
+      );
     },
     [irisGrid, model, onSelectionChange, alwaysFetchColumnsPropArray]
   );
@@ -872,7 +884,7 @@ export function UITable({
           model={model}
           onCreateChart={handleCreateChart}
           onStateChange={onStateChange}
-          onSelectionChanged={debouncedHandleSelectionChanged}
+          onSelectionChange={debouncedHandleSelectionChanged}
           columnSelectionValidator={columnSelectionValidator}
           isSelectingColumn={isSelectingColumn}
           onColumnSelected={onColumnSelected}

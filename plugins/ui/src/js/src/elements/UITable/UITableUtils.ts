@@ -9,11 +9,10 @@ import {
   type IrisGridType,
 } from '@deephaven/iris-grid';
 import {
-  type BoundedGridRange,
-  GridRange,
   isExpandableGridModel,
   type ModelIndex,
   type RangedSelection,
+  type Selection,
 } from '@deephaven/grid';
 import { assertNotNull } from '@deephaven/utils';
 import {
@@ -296,46 +295,41 @@ export function getRowDataMap(
   return dataMap;
 }
 
+/**
+ * Get the data for the rows in the viewport that have at least one selected cell.
+ * Works for both ranged and keyed selections.
+ * @param selection The grid selection
+ * @param model The model the selection belongs to
+ * @param irisGrid The IrisGrid instance, used for the viewport
+ * @param columnNames Optional array of column names to include
+ * @returns Data maps for the selected rows in the viewport
+ */
 export function getSelectionDataMap(
-  ranges: readonly GridRange[],
+  selection: Selection,
   model: IrisGridModel,
   irisGrid: IrisGridType,
   columnNames?: string[]
 ): RowDataMap[] {
-  const dataMaps: RowDataMap[] = [];
-
-  const boundedSortedRanges = (
-    GridRange.boundedRanges(
-      GridRange.consolidate(ranges),
-      model.columnCount,
-      model.rowCount
-    ) as BoundedGridRange[]
-  ).sort((a, b) => a.startRow - b.startRow); // Ensure we're in ascending order by row
-
+  if (selection.isEmpty()) {
+    return [];
+  }
   const { metrics } = irisGrid.state;
   assertNotNull(metrics);
   const { top, bottomViewport } = metrics;
+  const bottom = Math.min(bottomViewport, model.rowCount - 1);
+  const { columnCount } = model;
 
-  for (let i = 0; i < boundedSortedRanges.length; i += 1) {
-    const visibleRange = GridRange.intersection(
-      boundedSortedRanges[i],
-      GridRange.makeNormalized(null, top, null, bottomViewport)
-    ) as BoundedGridRange;
-
-    if (visibleRange == null) {
-      // eslint-disable-next-line no-continue
-      continue;
-    }
-
-    for (
-      let row = visibleRange.startRow;
-      row <= visibleRange.endRow;
-      row += 1
-    ) {
-      const modelRow = irisGrid.getModelRow(row);
-      if (modelRow != null) {
-        const rowDataMap = getRowDataMap(modelRow, model, columnNames);
-        dataMaps.push(rowDataMap);
+  const dataMaps: RowDataMap[] = [];
+  for (let row = top; row <= bottom; row += 1) {
+    // Check every column, not just visible ones, since a selected cell may be
+    // scrolled out of view horizontally
+    for (let column = 0; column < columnCount; column += 1) {
+      if (selection.isCellSelected(column, row)) {
+        const modelRow = irisGrid.getModelRow(row);
+        if (modelRow != null) {
+          dataMaps.push(getRowDataMap(modelRow, model, columnNames));
+        }
+        break;
       }
     }
   }
