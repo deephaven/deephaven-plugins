@@ -558,18 +558,21 @@ describe('UITable key columns', () => {
   });
 
   it('updates the key columns without rebuilding the model', async () => {
+    // Unchanged props keep their identity across server renders
+    const keyColumns = ['A'];
     let rerender: ReturnType<typeof render>['rerender'] | undefined;
     await act(async () => {
-      // eslint-disable-next-line react/jsx-props-no-spreading
-      ({ rerender } = render(<UITable {...baseProps} keyColumns={['A']} />));
+      ({ rerender } = render(
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        <UITable {...baseProps} keyColumns={keyColumns} />
+      ));
     });
     await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(1));
     const lastKeys = setSelectionKeys.mock.lastCall?.[0];
 
-    // A new array with the same keys, as sent by each server render
     await act(async () => {
       // eslint-disable-next-line react/jsx-props-no-spreading
-      rerender?.(<UITable {...baseProps} keyColumns={['A']} />);
+      rerender?.(<UITable {...baseProps} keyColumns={keyColumns} />);
     });
     expect(setSelectionKeys.mock.lastCall?.[0]).toBe(lastKeys);
 

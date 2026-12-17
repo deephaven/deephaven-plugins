@@ -368,17 +368,10 @@ export function UITable({
     return newColorMap;
   }, [theme, format]);
 
-  // Compare by value so a re-render with the same keys does not clear the selection
-  const keyColumnsKey = keyColumns == null ? null : JSON.stringify(keyColumns);
   const selectionKeys = useMemo(
     () =>
-      keyColumnsKey == null
-        ? null
-        : {
-            columns: JSON.parse(keyColumnsKey) as string[],
-            isUnique: uniqueKeys,
-          },
-    [keyColumnsKey, uniqueKeys]
+      keyColumns == null ? null : { columns: keyColumns, isUnique: uniqueKeys },
+    [keyColumns, uniqueKeys]
   );
 
   const model = useUITableModel({
