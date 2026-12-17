@@ -221,6 +221,18 @@ describe('getSelectionDataMap', () => {
     expect(counts(rows)).toEqual([1, 3]);
   });
 
+  it('checks each viewport row once for a keyed selection', () => {
+    const model = makeModel();
+    const selection = makeSelection(model, ['S2']);
+    const isRowSelected = jest.spyOn(selection, 'isRowSelected');
+    const isCellSelected = jest.spyOn(selection, 'isCellSelected');
+
+    getSelectionDataMap(selection, model, irisGrid);
+
+    expect(isRowSelected).toHaveBeenCalledTimes(3);
+    expect(isCellSelected).not.toHaveBeenCalled();
+  });
+
   it('returns nothing when no keys are selected', () => {
     const model = makeModel();
     expect(

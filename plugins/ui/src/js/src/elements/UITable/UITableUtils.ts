@@ -7,12 +7,14 @@ import {
   AggregationOperation,
   type IrisGridModel,
   type IrisGridType,
+  KeyedSelection,
 } from '@deephaven/iris-grid';
 import {
   isExpandableGridModel,
   type ModelIndex,
   type RangedSelection,
   type Selection,
+  type VisibleIndex,
 } from '@deephaven/grid';
 import { assertNotNull } from '@deephaven/utils';
 import {
@@ -296,6 +298,42 @@ export function getRowDataMap(
 }
 
 /**
+ * Whether any cell in a row is selected.
+ * @param selection The grid selection
+ * @param row The visible row index
+ * @param columnCount The number of columns in the model
+ * @returns True if the row has at least one selected cell
+ */
+function hasSelectedCell(
+  selection: Selection,
+  row: VisibleIndex,
+  columnCount: number
+): boolean {
+  // Keyed selections are always full rows
+  if (selection instanceof KeyedSelection) {
+    return selection.isRowSelected(row);
+  }
+  // For Ranged selections, isRowSelected would miss partial selections and isCellSelected would require checking every column.
+  // Instead, check if any range spans the row.
+  // If a range includes a row, then at least one cell is selected in that row
+  const ranges = asRangedSelection(selection)?.toRanges();
+  if (ranges != null) {
+    return ranges.some(
+      ({ startRow, endRow }) =>
+        (startRow == null || startRow <= row) &&
+        (endRow == null || endRow >= row)
+    );
+  }
+  // Other selection types: check every column
+  for (let column = 0; column < columnCount; column += 1) {
+    if (selection.isCellSelected(column, row)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Get the data for the rows in the viewport that have at least one selected cell.
  * Works for both ranged and keyed selections.
  * @param selection The grid selection
@@ -318,20 +356,13 @@ export function getSelectionDataMap(
   const { top, bottomViewport } = metrics;
   // bottomViewport extends past the last row when the table is shorter than the viewport
   const bottom = Math.min(bottomViewport, model.rowCount - 1);
-  const { columnCount } = model;
 
   const dataMaps: RowDataMap[] = [];
   for (let row = top; row <= bottom; row += 1) {
-    // Check all columns, as selected cells may be scrolled away.
-    for (let column = 0; column < columnCount; column += 1) {
-      // Use isCellSelected rather than isRowSelected to detect partial selections.
-      if (selection.isCellSelected(column, row)) {
-        const modelRow = irisGrid.getModelRow(row);
-        if (modelRow != null) {
-          dataMaps.push(getRowDataMap(modelRow, model, columnNames));
-        }
-        // One selected cell is enough to send the row
-        break;
+    if (hasSelectedCell(selection, row, model.columnCount)) {
+      const modelRow = irisGrid.getModelRow(row);
+      if (modelRow != null) {
+        dataMaps.push(getRowDataMap(modelRow, model, columnNames));
       }
     }
   }
