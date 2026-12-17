@@ -700,7 +700,7 @@ Because `selected_rows` is a regular table, you can also read its values directl
 from deephaven import ui
 import deephaven.plot.express as dx
 
-_latest = dx.data.stocks().last_by("Sym")
+_latest = dx.data.stocks().last_by("Sym").with_unique_keys("Sym")
 
 
 @ui.component
@@ -716,7 +716,6 @@ def selected_keys_example():
     return [
         ui.table(
             _latest,
-            with_keys="Sym",
             context_menu={"title": "Print selection", "action": print_selection},
         ),
         ui.text(f"Selected keys: {', '.join(keys) or 'none'}"),
