@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## ui-v1.0.0 - 2026-12-17
+
+#### Breaking Changes
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Features
+
+- DH-24423: Drop unclaimed persisted panel state when saving ([#1461](https://github.com/deephaven/deephaven-plugins/pull/1461)) - (27689f3) - dgodinez-dh
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Documentation
+
+- DH-24691: Clarify lazy behavior of selected_rows in ui.table docs ([#1468](https://github.com/deephaven/deephaven-plugins/pull/1468)) - (5dcf1d3) - dgodinez-dh
+
+- - -
+
+
 ## ui-v0.45.0 - 2026-12-10
 
 #### Features
