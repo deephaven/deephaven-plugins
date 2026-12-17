@@ -1531,11 +1531,19 @@ export function augmentPivotBuilderModel(
     // path `config.ui` is null, so the `?? true` defaults match
     // `getModelRollupConfig`'s OWN defaults). Passed through
     // `sanitizeRollupConfig` for the same empty-operation cleanup the genuine
-    // rollup path gets.
-    const salvageRollupFromPivot =
+    // rollup path gets. The host's `rollupConfig` setter throws when rollup is
+    // unavailable (e.g. Select Distinct is active), so like the modern
+    // derivation this salvage only builds a rollup when the host allows one;
+    // otherwise the aggregations fall through to the totals salvage below.
+    const salvagePivot =
       sanitizedPivotRequest != null &&
-      sanitizedPivotRequest.rowKeys.length > 0 &&
+      !pivotKeysAllStale &&
       (pivotColumnKeysAllStale || pivotUnavailable);
+    const salvageRollupFromPivot =
+      salvagePivot &&
+      hostRollupAvailable &&
+      sanitizedPivotRequest != null &&
+      sanitizedPivotRequest.rowKeys.length > 0;
     // Aggregations for the salvaged rollup/totals. A `ui` carries the card
     // state; a legacy pivot (no `ui`) carries its saved aggregations on the
     // pivot itself, so those are carried over whether the salvage is for
@@ -1611,15 +1619,14 @@ export function augmentPivotBuilderModel(
       effective.totals != null
         ? sanitizeTotalsConfig(effective.totals, table.columns)
         : null;
-    // A legacy pivot the worker can't build and that has no row keys has
-    // nothing to group by, so its aggregations become a standalone totals row
-    // — mirroring the modern derivation's no-pivot/no-rollup branch. A pivot
-    // whose keys ALL went stale stays on the existing empty-shell path.
+    // A salvaged legacy pivot that can't become a rollup — no row keys to
+    // group by, or the host has rollup unavailable — turns its aggregations
+    // into a standalone totals row, mirroring the modern derivation's
+    // no-pivot/no-rollup branch. A pivot whose keys ALL went stale stays on
+    // the existing empty-shell path.
     const salvageTotalsFromPivot =
-      pivotUnavailable &&
-      !pivotKeysAllStale &&
-      sanitizedPivotRequest != null &&
-      sanitizedPivotRequest.rowKeys.length === 0 &&
+      salvagePivot &&
+      !salvageRollupFromPivot &&
       salvageAggregationSettings.aggregations.length > 0;
     const totalsFromPivotCandidate = salvageTotalsFromPivot
       ? IrisGridUtils.getModelTotalsConfig(

@@ -1821,5 +1821,38 @@ describe('makePivotModelTransform — CorePlus-gated pivot availability', () => 
       expect(augmented.builderConfig.totals).toBeNull();
       expect(setNextModel).not.toHaveBeenCalled();
     });
+
+    it('downgrades to a totals row instead of a rollup when the host has rollup unavailable', async () => {
+      // The host's `rollupConfig` setter throws when rollup is unavailable
+      // (e.g. Select Distinct is active). A salvaged rollup must not be
+      // attempted then — the throw would escape hydration before the
+      // builder config is recorded, leaving the panel with an empty config.
+      const original = new FakeOriginalModel(columns);
+      const host = new FakeHostModel(original);
+      host.isRollupAvailable = false;
+
+      const persisted: PivotBuilderConfig = {
+        pivot: makePivot({
+          rowKeys: ['region'],
+          columnKeys: ['side'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      };
+
+      const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+      const augmented = (await transform(
+        host as unknown as IrisGridModel
+      )) as unknown as PivotBuilderProxyModel;
+
+      expect(augmented.pivotConfig).toBeNull();
+      expect(host.hostRollupWrites).toHaveLength(0);
+      expect(original.totalsWrites).toHaveLength(1);
+      expect(
+        (original.totalsWrites[0] as { operationMap: unknown }).operationMap
+      ).toEqual({ price: ['Sum'] });
+      expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+    });
   });
 });
