@@ -5,7 +5,22 @@ import {
 import { GridRenderer } from '@deephaven/grid';
 import { type dh } from '@deephaven/jsapi-types';
 import { TestUtils } from '@deephaven/test-utils';
+import Log from '@deephaven/log';
 import UITableModel from './UITableModel';
+
+// The shared mock returns a new logger per call; share one so tests can inspect it
+jest.mock('@deephaven/log', () => {
+  const logger = {
+    debug: jest.fn(),
+    debug2: jest.fn(),
+    error: jest.fn(),
+    info: jest.fn(),
+    log: jest.fn(),
+    warn: jest.fn(),
+  };
+  const MockLog = { module: () => logger, setLogLevel: jest.fn() };
+  return { __esModule: true, default: MockLog, Log: MockLog };
+});
 
 const MOCK_DH = TestUtils.createMockProxy<typeof dh>();
 
@@ -259,6 +274,11 @@ describe('Read only', () => {
 });
 
 describe('Selection keys', () => {
+  const warnSpy = jest.mocked(Log.module('UITableModel').warn);
+  beforeEach(() => {
+    warnSpy.mockClear();
+  });
+
   function makeBaseModel(
     overrides: Partial<IrisGridTableModel> & {
       showExtraGroupColumn?: boolean;
@@ -269,6 +289,9 @@ describe('Selection keys', () => {
         { name: 'column0', type: 'string' },
         { name: 'column1', type: 'int' },
       ] as dh.Column[],
+      get originalColumns() {
+        return this.columns;
+      },
       selectionKeyColumnIndices: [],
       hasUniqueSelectionKeys: false,
       // Not a tree model; `isIrisGridTreeTableModel` checks this property
@@ -320,13 +343,46 @@ describe('Selection keys', () => {
     expect(model.hasUniqueSelectionKeys).toBe(false);
   });
 
-  test('throws when a key column is not found', () => {
+  test('defers to the base model while a key column is missing', () => {
+    const column0 = { name: 'column0', type: 'string' } as dh.Column;
+    const column1 = { name: 'column1', type: 'int' } as dh.Column;
+    let columns = [column0, column1];
+    // Built directly, as spreading overrides would read the getter only once
+    const baseModel = TestUtils.createMockProxy<IrisGridTableModel>({
+      get columns() {
+        return columns;
+      },
+      originalColumns: [column0, column1],
+      selectionKeyColumnIndices: [0],
+      hasUniqueSelectionKeys: false,
+      showExtraGroupColumn: undefined,
+    } as Partial<IrisGridTableModel>);
+    const model = makeModel(baseModel, {
+      columns: ['column1'],
+      isUnique: true,
+    });
+    expect(model.selectionKeyColumnIndices).toEqual([1]);
+
+    // e.g. Select Distinct on column0 removes column1
+    columns = [column0];
+    expect(model.selectionKeyColumnIndices).toEqual([0]);
+    expect(model.hasUniqueSelectionKeys).toBe(false);
+
+    // The original columns return when the transform is removed
+    columns = [column0, column1];
+    expect(model.selectionKeyColumnIndices).toEqual([1]);
+    expect(model.hasUniqueSelectionKeys).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  test('warns when a key column is not in the original table', () => {
     const model = makeModel(makeBaseModel(), {
       columns: ['missing'],
       isUnique: false,
     });
-    expect(() => model.selectionKeyColumnIndices).toThrow(
-      'Selection key column not found: missing'
+    expect(model.selectionKeyColumnIndices).toEqual([]);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Key columns not found in table')
     );
   });
 

@@ -21,6 +21,7 @@ import {
   type UIRow,
 } from '@deephaven/iris-grid';
 import { TableUtils } from '@deephaven/jsapi-utils';
+import Log from '@deephaven/log';
 import { type dh as DhType } from '@deephaven/jsapi-types';
 import { EMPTY_ARRAY, ensureArray } from '@deephaven/utils';
 import type {
@@ -38,6 +39,8 @@ import JsTableProxy, { type UITableLayoutHints } from './JsTableProxy';
 import JsTreeTableProxy from './JsTreeTableProxy';
 import { resolveNamedScale } from './ColorScales';
 import { interpolateColor, normalizeValue } from '../utils/HeatmapUtils';
+
+const log = Log.module('@deephaven/js-plugin-ui/UITableModel');
 
 /** Key columns set by `ui.table`, used instead of the table's own key columns. */
 export type UITableSelectionKeys = {
@@ -422,52 +425,81 @@ class UITableModel extends IrisGridModel {
     this.colorMap = colorMap;
   }
 
-  /**
-   * The `ui.table` key columns, or null when they do not apply. They do not apply
-   * to a rollup or tree, including one the user creates from the UI, whose rows
-   * are aggregates.
-   */
-  private get activeSelectionKeys(): UITableSelectionKeys | null {
-    return isIrisGridTreeTableModel(this.model) ? null : this.selectionKeys;
-  }
-
   private getMemoizedSelectionKeyColumnIndices = memoizeClear(
     (
       columns: readonly DhType.Column[],
       keyColumns: readonly ColumnName[]
-    ): readonly ModelIndex[] =>
-      keyColumns.map(name => {
-        const index = columns.findIndex(column => column.name === name);
-        if (index < 0) {
-          throw new Error(`Selection key column not found: ${name}`);
-        }
-        return index;
-      }),
+    ): readonly ModelIndex[] | null => {
+      const indices = keyColumns.map(name =>
+        columns.findIndex(column => column.name === name)
+      );
+      return indices.includes(-1) ? null : indices;
+    },
     { max: 1 }
   );
+
+  // A key column missing from the original table is a mistake, such as a typo
+  // for a URI table. Missing only from the current columns is expected while a
+  // transform such as Select Distinct removes it, so it is not reported.
+  private warnMissingKeyColumns = memoizeClear(
+    (
+      originalColumns: readonly DhType.Column[],
+      keyColumns: readonly ColumnName[]
+    ): void => {
+      const missing = keyColumns.filter(
+        name => !originalColumns.some(column => column.name === name)
+      );
+      if (missing.length > 0) {
+        log.warn(
+          `Key columns not found in table, ignoring ui.table keys: ${missing.join(
+            ', '
+          )}`
+        );
+      }
+    },
+    { max: 1 }
+  );
+
+  /**
+   * Model indices of the `ui.table` key columns, or null when they do not apply.
+   * They do not apply to a rollup or tree, whose rows are aggregates, or when the
+   * user applies a transform such as Select Distinct that removes a key column.
+   * They apply again once the original columns return.
+   */
+  private get uiSelectionKeyColumnIndices(): readonly ModelIndex[] | null {
+    if (this.selectionKeys == null || isIrisGridTreeTableModel(this.model)) {
+      return null;
+    }
+    this.warnMissingKeyColumns(
+      this.model.originalColumns,
+      this.selectionKeys.columns
+    );
+    return this.getMemoizedSelectionKeyColumnIndices(
+      this.columns,
+      this.selectionKeys.columns
+    );
+  }
 
   // Overrides the key columns read from the table's `keyColumns` attribute. The
   // inner model's keyed methods run with `this` bound to this proxy, so they see
   // these overrides too.
   get selectionKeyColumnIndices(): readonly ModelIndex[] {
-    const keys = this.activeSelectionKeys;
-    if (keys == null) {
-      return isKeyedGridModel(this.model)
+    return (
+      this.uiSelectionKeyColumnIndices ??
+      (isKeyedGridModel(this.model)
         ? this.model.selectionKeyColumnIndices
-        : EMPTY_ARRAY;
-    }
-    return this.getMemoizedSelectionKeyColumnIndices(
-      this.columns,
-      keys.columns
+        : EMPTY_ARRAY)
     );
   }
 
   get hasUniqueSelectionKeys(): boolean {
-    const keys = this.activeSelectionKeys;
-    if (keys == null) {
-      return isKeyedGridModel(this.model) && this.model.hasUniqueSelectionKeys;
+    if (
+      this.uiSelectionKeyColumnIndices != null &&
+      this.selectionKeys != null
+    ) {
+      return this.selectionKeys.isUnique;
     }
-    return keys.isUnique;
+    return isKeyedGridModel(this.model) && this.model.hasUniqueSelectionKeys;
   }
 
   setQuickFiltersReadOnly(isReadOnly: boolean): void {
