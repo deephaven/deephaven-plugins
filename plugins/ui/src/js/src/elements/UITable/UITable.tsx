@@ -770,6 +770,9 @@ export function UITable({
 
   const handleSelectionChanged = useCallback(
     (gridSelection: Selection) => {
+      // Table plugins get every selection, even without on_selection_change
+      setSelection(gridSelection);
+
       if (model == null || irisGrid == null || onSelectionChange == null) {
         return;
       }
@@ -781,8 +784,6 @@ export function UITable({
       ) {
         return;
       }
-
-      setSelection(gridSelection);
       onSelectionChange(
         getSelectionDataMap(
           gridSelection,

@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import { TestUtils } from '@deephaven/test-utils';
+import { type GridModel, GridRange, RangedSelection } from '@deephaven/grid';
 import type {
   ChartBuilderSettings,
   IrisGridProps,
@@ -70,6 +71,7 @@ jest.mock('../hooks', () => ({
 }));
 
 const mockPluginAction = { title: 'Plugin action', action: jest.fn() };
+const mockUseTablePlugin = jest.fn();
 
 jest.mock('@deephaven/dashboard-core-plugins', () => ({
   InputFilterEvent: { CLEAR_ALL_FILTERS: 'CLEAR_ALL_FILTERS' },
@@ -82,7 +84,8 @@ jest.mock('@deephaven/dashboard-core-plugins', () => ({
     onColumnSelected: jest.fn(),
     onDataSelected: jest.fn(),
   }),
-  useTablePlugin: () => ({
+  useTablePlugin: (props: unknown) => ({
+    ...mockUseTablePlugin(props),
     Plugin: null,
     customFilters: [],
     alwaysFetchColumns: [],
@@ -575,5 +578,34 @@ describe('UITable key columns', () => {
     });
     await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(2));
     expect(lastSelectionKeys()).toEqual({ columns: ['B'], isUnique: false });
+  });
+});
+
+describe('UITable table plugin selection', () => {
+  it('passes the selection to table plugins without on_selection_change', async () => {
+    await act(async () =>
+      render(
+        <UITable
+          table={mockExportedTable}
+          showSearch={false}
+          showQuickFilters={false}
+          showGroupingColumn={false}
+          reverse={false}
+        />
+      )
+    );
+    await waitFor(() => expect(capturedIrisGridProps).toBeDefined());
+
+    const ranges = [new GridRange(null, 2, null, 2)];
+    const selection = new RangedSelection(ranges, () =>
+      TestUtils.createMockProxy<GridModel>({ columnCount: 1, rowCount: 5 })
+    );
+    act(() => capturedIrisGridProps?.onSelectionChange?.(selection));
+
+    await waitFor(() =>
+      expect(mockUseTablePlugin).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selection, selectedRanges: ranges })
+      )
+    );
   });
 });
