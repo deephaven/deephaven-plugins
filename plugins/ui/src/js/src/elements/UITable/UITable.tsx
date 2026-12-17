@@ -77,7 +77,7 @@ import UITableContextMenuHandler, {
   getSelectedKeys,
 } from './UITableContextMenuHandler';
 import type UITableModel from './UITableModel';
-import { makeUiTableModel, type UITableSelectionKeys } from './UITableModel';
+import { makeUiTableModel } from './UITableModel';
 import { type UITableLayoutHints } from './JsTableProxy';
 import { useExportedObject } from '../hooks';
 import WidgetErrorView from '../../widget/WidgetErrorView';
@@ -118,14 +118,12 @@ function useUITableModel({
   layoutHints,
   format,
   columnDisplayNames,
-  selectionKeys,
 }: {
   dh: typeof DhType | null;
   table: DhType.Table | DhType.TreeTable | null;
   layoutHints: UITableLayoutHints;
   format: FormattingRule[];
   columnDisplayNames: Record<string, string>;
-  selectionKeys: UITableSelectionKeys | null;
 }): UITableModel | undefined {
   const [model, setModel] = useState<UITableModel>();
   const [throwError, clearError] = useThrowError();
@@ -143,8 +141,7 @@ function useUITableModel({
           table,
           layoutHints,
           format,
-          columnDisplayNames,
-          selectionKeys
+          columnDisplayNames
         );
         if (!isCancelled) {
           clearError();
@@ -170,7 +167,6 @@ function useUITableModel({
     layoutHints,
     format,
     columnDisplayNames,
-    selectionKeys,
     clearError,
     throwError,
   ]);
@@ -372,7 +368,7 @@ export function UITable({
     return newColorMap;
   }, [theme, format]);
 
-  // Compare by value so a re-render with the same keys does not rebuild the model
+  // Compare by value so a re-render with the same keys does not clear the selection
   const keyColumnsKey = keyColumns == null ? null : JSON.stringify(keyColumns);
   const selectionKeys = useMemo(
     () =>
@@ -391,13 +387,24 @@ export function UITable({
     layoutHints,
     format,
     columnDisplayNames,
-    selectionKeys,
   });
   const columns = model?.columns ?? EMPTY_ARRAY;
 
   if (model) {
     model.setColorMap(colorMap);
+    // Set during render so IrisGrid sees the keys on its first render
+    model.setSelectionKeys(selectionKeys);
   }
+
+  useEffect(
+    function clearSelectionOnKeysChange() {
+      // A selection made with the previous keys no longer applies. IrisGrid
+      // re-renders to switch between keyed and ranged selection.
+      irisGrid?.grid?.clearSelectedRanges();
+      irisGrid?.forceUpdate();
+    },
+    [irisGrid, selectionKeys]
+  );
 
   useEffect(() => {
     if (model == null) {
@@ -603,6 +610,9 @@ export function UITable({
         ...formatColumnSources,
         ...linkerAlwaysFetchColumns,
         ...pluginFetchColumns,
+        // IrisGrid fetches key columns itself, but caches them per model. The
+        // model is kept when the keys change, so pass them in to refresh it.
+        ...(selectionKeys?.columns ?? []),
       ]),
     ],
     [
@@ -610,6 +620,7 @@ export function UITable({
       formatColumnSources,
       linkerAlwaysFetchColumns,
       pluginFetchColumns,
+      selectionKeys,
     ]
   );
 

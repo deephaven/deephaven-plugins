@@ -322,6 +322,21 @@ describe('Selection keys', () => {
     expect(model.hasUniqueSelectionKeys).toBe(true);
   });
 
+  test('updates the key columns in place', () => {
+    const model = makeModel(makeBaseModel(), {
+      columns: ['column1'],
+      isUnique: true,
+    });
+    expect(model.selectionKeyColumnIndices).toEqual([1]);
+
+    model.setSelectionKeys({ columns: ['column0'], isUnique: false });
+    expect(model.selectionKeyColumnIndices).toEqual([0]);
+    expect(model.hasUniqueSelectionKeys).toBe(false);
+
+    model.setSelectionKeys(null);
+    expect(model.selectionKeyColumnIndices).toEqual([]);
+  });
+
   test('defers to the base model when no keys are set', () => {
     const model = makeModel(
       makeBaseModel({

@@ -55,7 +55,6 @@ export type UITableSelectionKeys = {
  * @param layoutHints Layout hints for the table
  * @param format Format rules for the table
  * @param displayNameMap Column display name mappings
- * @param selectionKeys Key columns for keyed selection, or null to use the table's own
  * @returns Promise resolving to a new UITableModel
  */
 export async function makeUiTableModel(
@@ -63,8 +62,7 @@ export async function makeUiTableModel(
   baseTableProp: DhType.Table | DhType.TreeTable,
   layoutHints: UITableLayoutHints,
   format: FormattingRule[],
-  displayNameMap: Record<string, string>,
-  selectionKeys: UITableSelectionKeys | null = null
+  displayNameMap: Record<string, string>
 ): Promise<UITableModel> {
   // TreeTable (includes rollup tables) supports copy() but does NOT support
   // naturalJoin() or getTotalsTable(), so databars/heatmaps with auto min/max
@@ -297,7 +295,6 @@ export async function makeUiTableModel(
     model: baseModel,
     format,
     displayNameMap,
-    selectionKeys,
   });
 }
 
@@ -423,6 +420,15 @@ class UITableModel extends IrisGridModel {
 
   setColorMap(colorMap: Map<string, string>): void {
     this.colorMap = colorMap;
+  }
+
+  /**
+   * Set the `ui.table` key columns. Changing them does not change the table, so
+   * the model is updated in place rather than rebuilt.
+   * @param selectionKeys Key columns for keyed selection, or null to use the table's own
+   */
+  setSelectionKeys(selectionKeys: UITableSelectionKeys | null): void {
+    this.selectionKeys = selectionKeys;
   }
 
   private getMemoizedSelectionKeyColumnIndices = memoizeClear(

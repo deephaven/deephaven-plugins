@@ -31,6 +31,7 @@ const mockModel = {
   table: mockTable,
   close: jest.fn(),
   setColorMap: jest.fn(),
+  setSelectionKeys: jest.fn(),
   setQuickFiltersReadOnly: jest.fn(),
   setSortsReadOnly: jest.fn(),
   getColumnIndexByName: jest.fn(),
@@ -531,53 +532,73 @@ describe('UITable key columns', () => {
     reverse: false,
   };
 
-  function lastSelectionKeys() {
-    const { calls } = jest.mocked(makeUiTableModel).mock;
-    return calls[calls.length - 1][5];
-  }
+  const setSelectionKeys = jest.mocked(
+    (mockModel as unknown as { setSelectionKeys: jest.Mock }).setSelectionKeys
+  );
 
-  it('passes no selection keys when key columns are not set', async () => {
+  it('sets no selection keys when key columns are not set', async () => {
     // eslint-disable-next-line react/jsx-props-no-spreading
     await act(async () => render(<UITable {...baseProps} />));
-    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalled());
-    expect(lastSelectionKeys()).toBeNull();
+    await waitFor(() => expect(setSelectionKeys).toHaveBeenCalled());
+    expect(setSelectionKeys).toHaveBeenLastCalledWith(null);
   });
 
-  it('passes the key columns to the model', async () => {
+  it('sets the key columns on the model', async () => {
     await act(async () =>
       render(
         // eslint-disable-next-line react/jsx-props-no-spreading
         <UITable {...baseProps} keyColumns={['A', 'B']} uniqueKeys />
       )
     );
-    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalled());
-    expect(lastSelectionKeys()).toEqual({
+    await waitFor(() => expect(setSelectionKeys).toHaveBeenCalled());
+    expect(setSelectionKeys).toHaveBeenLastCalledWith({
       columns: ['A', 'B'],
       isUnique: true,
     });
   });
 
-  it('rebuilds the model only when the key columns change', async () => {
+  it('updates the key columns without rebuilding the model', async () => {
     let rerender: ReturnType<typeof render>['rerender'] | undefined;
     await act(async () => {
       // eslint-disable-next-line react/jsx-props-no-spreading
       ({ rerender } = render(<UITable {...baseProps} keyColumns={['A']} />));
     });
     await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(1));
+    const lastKeys = setSelectionKeys.mock.lastCall?.[0];
 
     // A new array with the same keys, as sent by each server render
     await act(async () => {
       // eslint-disable-next-line react/jsx-props-no-spreading
       rerender?.(<UITable {...baseProps} keyColumns={['A']} />);
     });
-    expect(makeUiTableModel).toHaveBeenCalledTimes(1);
+    expect(setSelectionKeys.mock.lastCall?.[0]).toBe(lastKeys);
 
     await act(async () => {
       // eslint-disable-next-line react/jsx-props-no-spreading
       rerender?.(<UITable {...baseProps} keyColumns={['B']} />);
     });
-    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(2));
-    expect(lastSelectionKeys()).toEqual({ columns: ['B'], isUnique: false });
+    expect(setSelectionKeys).toHaveBeenLastCalledWith({
+      columns: ['B'],
+      isUnique: false,
+    });
+    expect(makeUiTableModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('always fetches the key columns', async () => {
+    let rerender: ReturnType<typeof render>['rerender'] | undefined;
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      ({ rerender } = render(<UITable {...baseProps} keyColumns={['A']} />));
+    });
+    await waitFor(() =>
+      expect(capturedIrisGridProps?.alwaysFetchColumns).toEqual(['A'])
+    );
+
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      rerender?.(<UITable {...baseProps} keyColumns={['B']} />);
+    });
+    expect(capturedIrisGridProps?.alwaysFetchColumns).toEqual(['B']);
   });
 });
 
