@@ -243,6 +243,27 @@ t_selection_ui_keys_override = t_keyed_selection_component(
 )
 
 
+@ui.component
+def t_selection_key_toggle_component():
+    is_keyed, set_is_keyed = ui.use_state(False)
+    selection, set_selection = ui.use_state([])
+    selection_str = ", ".join(str(row["Idx"]["value"]) for row in selection)
+    return ui.flex(
+        ui.switch("Keyed", is_selected=is_keyed, on_change=set_is_keyed),
+        ui.text(f"Selection: {selection_str or 'None'}"),
+        ui.table(
+            _keyed_selection_source,
+            on_selection_change=set_selection,
+            always_fetch_columns=["Idx"],
+            with_keys="Sym" if is_keyed else None,
+        ),
+        direction="column",
+    )
+
+
+t_selection_key_toggle = t_selection_key_toggle_component()
+
+
 # Narrow columns only: a truncated cell renders an overflow button that swallows
 # the mouse-down, so clicks in a wide column never reach selection handling.
 _context_menu_source = empty_table(100).update(["Idx = i", "Sym = `S` + (i % 10)"])

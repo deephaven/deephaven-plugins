@@ -153,6 +153,36 @@ test('UI table on_selection_change with ui.table unique keys', async ({
   await expectKeyedSelectionChange(page, 't_selection_ui_unique_keys', '3');
 });
 
+test('UI table selection after switching between ranged and keyed', async ({
+  page,
+}) => {
+  await gotoPage(page, '');
+  await openPanel(
+    page,
+    't_selection_key_toggle',
+    SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE
+  );
+
+  const panelEl = page.locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE);
+  const grid = panelEl.locator('.iris-grid');
+  const keyedSwitch = panelEl.getByRole('switch', { name: 'Keyed' });
+
+  await clickGridRow(grid, 3);
+  await expect(panelEl.getByText('Selection: 3')).toBeVisible();
+
+  // Changing the keys clears the selection; the next one is keyed
+  await keyedSwitch.click();
+  await expect(panelEl.getByText('Selection: None')).toBeVisible();
+  await clickGridRow(grid, 3);
+  await expect(panelEl.getByText('Selection: 3, 7, 11')).toBeVisible();
+
+  // Removing the keys clears the selection; the next one is ranged again
+  await keyedSwitch.click();
+  await expect(panelEl.getByText('Selection: None')).toBeVisible();
+  await clickGridRow(grid, 3);
+  await expect(panelEl.getByText('Selection: 3')).toBeVisible();
+});
+
 test('UI table keys override table keys', async ({ page }) => {
   // The table is keyed on Sym, but ui.table keys it on the unique Idx
   await expectKeyedSelectionChange(page, 't_selection_ui_keys_override', '3');
