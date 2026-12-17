@@ -36,6 +36,7 @@ import JsTableProxy, { type UITableLayoutHints } from './JsTableProxy';
 import JsTreeTableProxy from './JsTreeTableProxy';
 import { resolveNamedScale } from './ColorScales';
 import { interpolateColor, normalizeValue } from '../utils/HeatmapUtils';
+import { createForwardingProxy } from '../utils/ProxyUtils';
 
 /**
  * Create a UITableModel.
@@ -343,47 +344,15 @@ class UITableModel extends IrisGridModel {
 
     this.format = format;
 
+    // Inner model methods run with the caller's `this`. When called on this
+    // model, IrisGridProxyModel keeps that `this`, so inner methods see the
+    // overrides here (e.g. `textForCell` calling the overridden
+    // `formatForCell`). When this class calls `this.model.fn()`, they run
+    // directly on the inner model.
     // eslint-disable-next-line no-constructor-return
-    return new Proxy(this, {
-      // We want to use any properties on the proxy model if defined
-      // If not, then proxy to the underlying model
-      get(target, prop, receiver) {
-        // Does this class have a getter for the prop
-        // Getter functions are on the prototype
-        const proxyHasGetter =
-          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), prop)
-            ?.get != null;
-
-        if (proxyHasGetter) {
-          return Reflect.get(target, prop, receiver);
-        }
-
-        // Does this class implement the property
-        const proxyHasProp = Object.prototype.hasOwnProperty.call(target, prop);
-
-        // Does the class implement a function for the property
-        const proxyHasFn = Object.prototype.hasOwnProperty.call(
-          Object.getPrototypeOf(target),
-          prop
-        );
-
-        const trueTarget = proxyHasProp || proxyHasFn ? target : target.model;
-
-        return Reflect.get(trueTarget, prop);
-      },
-      set(target, prop, value) {
-        const proxyHasSetter =
-          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), prop)
-            ?.set != null;
-
-        const proxyHasProp = Object.prototype.hasOwnProperty.call(target, prop);
-
-        if (proxyHasSetter || proxyHasProp) {
-          return Reflect.set(target, prop, value);
-        }
-
-        return Reflect.set(target.model, prop, value);
-      },
+    return createForwardingProxy(this, {
+      getInner: target => target.model,
+      basePrototype: IrisGridModel.prototype,
     });
   }
 
