@@ -10,7 +10,6 @@ import {
   type PivotBuilderConfig,
   type PivotBuilderProxyModel,
 } from './pivotBuilderModel';
-import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 
 const log = Log.module(
   '@deephaven/js-plugin-pivot-builder/makePivotModelTransform'
@@ -45,7 +44,7 @@ export function makePivotModelTransform(
 ): IrisGridModelTransform {
   // CorePlus is NOT required here: the augmented proxy supports rollup and
   // aggregate (totals) on any worker (operating on the source table), and the
-  // CorePlus-only pivot path is gated separately (the PivotService probe + the
+  // CorePlus-only pivot path is gated separately (`pivotServiceAvailable` + the
   // guard in `augmentPivotBuilderModel`'s `applyPivotConfig`). So always build
   // the proxy; Legacy tables get working rollup/aggregate with the Pivot card
   // disabled.
@@ -69,25 +68,20 @@ export function makePivotModelTransform(
     // once the pivot/rollup swaps in (the host does not re-push onto the
     // in-place proxy). Awaiting ensures the host hydrates against the derived
     // model's columns.
+    // Pivot availability is settled once per model by the same
+    // `PivotService.getInstance` call the first build uses. Await it before
+    // hydrating (and before publishing the model) so the persisted `ui`
+    // derives to the right mode and every later apply reads a settled value.
+    await augmented.pivotServiceAvailable;
     const persisted = getPersistedConfig();
     if (persisted != null) {
-      // Pivot needs a PivotService the connected worker can actually build
-      // from the source table (CorePlus with the command-resolver API); thread
-      // the probe result through so the model's re-derivation of
-      // `persisted.ui` agrees on the mode (a persisted pivot on a worker
-      // without it derives down to rollup/totals). The probe is the same
-      // cached `getInstance` call the first real pivot makes, so it's free.
       // A failure to *apply* the persisted config is tolerated: log it and
       // still return the augmented model so the panel renders (rollup/totals
       // may have applied, and the user can re-apply) rather than erroring the
       // whole model build.
-      const pivotAvailable = await probePivotServiceAvailable(
-        dh,
-        augmented.sourceTable
-      );
       try {
         log.info('Restoring persisted builder config', persisted);
-        await augmented.applyPivotBuilderConfig(persisted, { pivotAvailable });
+        await augmented.applyPivotBuilderConfig(persisted);
       } catch (err) {
         log.warn('Failed to restore persisted builder config', err);
       }

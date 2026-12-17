@@ -16,7 +16,6 @@ import {
   resolveEffectiveBuilderConfig,
   type EffectiveBuilderConfig,
 } from './resolveEffectiveBuilderConfig';
-import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 import { aggregationsFromPivot } from './seedPivotBuilderUiState';
 
 const log = Log.module('@deephaven/js-plugin-pivot-builder/pivotBuilderModel');
@@ -665,17 +664,20 @@ export interface PivotBuilderProxyModel extends IrisGridModel {
    * it; the reload transform awaits it so the host hydrates sort/filter
    * against the derived model rather than the still-flat source.
    *
-   * `options.pivotAvailable` tells the model whether the PivotService probe
-   * reported the worker can build pivots (callers hold the probe result; the
-   * model only probes itself on a schema-change re-apply). The modern path
-   * folds it into the `config.ui` re-derivation; the legacy path (no `ui`)
-   * uses it to downgrade a persisted pivot to a rollup on its row keys. It is
-   * remembered across the internal revert calls that omit it.
+   * Whether a pivot may be built comes from {@link pivotServiceAvailable};
+   * callers do not pass it. A `ui` config that would pivot derives down to
+   * rollup/totals when it is `false`; a legacy pivot (no `ui`) is salvaged as
+   * a rollup on its row keys or a totals row.
    */
-  applyPivotBuilderConfig: (
-    config: PivotBuilderConfig,
-    options?: { pivotAvailable?: boolean }
-  ) => Promise<void>;
+  applyPivotBuilderConfig: (config: PivotBuilderConfig) => Promise<void>;
+  /**
+   * Whether the worker can build pivots: `PivotService.getInstance` against
+   * the source table resolved. Settled once per model, by the same call the
+   * first pivot build uses. The hydration transform awaits it before
+   * publishing the model, so every later apply sees a settled value.
+   * `false` on non-CorePlus workers.
+   */
+  readonly pivotServiceAvailable: Promise<boolean>;
   [PIVOT_BUILDER_TAG]: true;
 }
 
@@ -720,20 +722,16 @@ class SupersededError extends Error {
  */
 export function augmentPivotBuilderModel(
   dh: typeof DhType | typeof CorePlusDhType,
-  model: IrisGridModel,
-  // Async availability check used when a schema change makes a hydrated `ui`
-  // pivot again before pivot availability was ever confirmed. Defaults to
-  // `probePivotServiceAvailable` against the source table; injectable so tests
-  // can drive the pending-probe ordering without a real PivotService.
-  probePivotAvailable?: () => Promise<boolean>
+  model: IrisGridModel
 ): PivotBuilderProxyModel {
   // CorePlus is NOT required to install the proxy: rollup and aggregate
   // (totals) are generic iris-grid features that work on any worker (Legacy
   // included) since they operate on the source table. Only the actual pivot
   // path needs CorePlus, so that check is deferred into `applyPivotConfig`'s
   // pivot branch (the single place that builds `PivotService` /
-  // `IrisGridPivotModel`). The Pivot card is independently gated on the
-  // PivotService probe, so a pivot can't be requested on a worker without it.
+  // `IrisGridPivotModel`). The Pivot card is independently gated on
+  // `pivotServiceAvailable`, so a pivot can't be requested on a worker
+  // without it.
 
   const proxy = model as IrisGridModel & {
     setNextModel: (promise: Promise<IrisGridModel>) => void;
@@ -747,8 +745,6 @@ export function augmentPivotBuilderModel(
   // original flat model so the pivot is always built off the source table
   // regardless of the proxy's current inner model.
   const { table } = proxy.originalModel as unknown as { table: DhType.Table };
-  const probePivot =
-    probePivotAvailable ?? (() => probePivotServiceAvailable(dh, table));
 
   // Sanitize the config's row/column keys and aggregations against the live
   // schema at this single `createPivotTable` choke point — dropping columns
@@ -779,12 +775,10 @@ export function augmentPivotBuilderModel(
     pivotColumns: [],
   };
 
-  // Last explicitly-passed PivotService availability. Callers (the sidebar,
-  // and the hydration transform after its probe) pass it in; internal revert
-  // calls (`recoverFromPivotFailure`) omit it and reuse this remembered value.
-  // Defaults to `false`: a pivot can't be built before the probe confirms
-  // availability.
-  let lastKnownPivotAvailable = false;
+  // Whether the worker can build pivots; settled by `pivotServiceAvailable`
+  // below. `false` until then, so nothing can request a pivot before the
+  // service has been confirmed.
+  let pivotAvailable = false;
 
   let current: PivotConfig | null = null;
   // Monotonic token for in-flight pivot creations. Every `pivotConfig` write
@@ -851,8 +845,9 @@ export function augmentPivotBuilderModel(
   // `PivotService.getInstance(object)` returns a per-worker-connection singleton
   // service, deriving the worker from any server object handed to it (here the
   // source table) and creating the service through the server's pivot command
-  // resolver — no dedicated PivotService widget required. Cache the promise for
-  // this model's lifetime to avoid redundant calls.
+  // resolver — no dedicated PivotService widget required. It rejects where the
+  // worker can't build pivots, so the one call doubles as the availability
+  // check; cache the promise so the first build reuses it.
   let cachedPivotServicePromise: Promise<CorePlusDhType.coreplus.pivot.PivotService> | null =
     null;
 
@@ -866,6 +861,18 @@ export function augmentPivotBuilderModel(
       corePlusDh.coreplus.pivot.PivotService.getInstance(table);
     return cachedPivotServicePromise;
   };
+
+  // Resolve availability up front so every apply can read it synchronously.
+  // Never rejects, so callers can gate UI on it directly.
+  const pivotServiceAvailable: Promise<boolean> = isCorePlusDh(dh)
+    ? getPivotService(dh).then(
+        () => {
+          pivotAvailable = true;
+          return true;
+        },
+        () => false
+      )
+    : Promise.resolve(false);
 
   let appliedPivotColumnTypes: { name: string; type: string }[] = [];
 
@@ -928,9 +935,9 @@ export function augmentPivotBuilderModel(
     const promise = (async (): Promise<IrisGridModel> => {
       log.info('Creating pivot with config:', config);
       // Pivot creation is the only CorePlus-gated path. The Pivot card is
-      // disabled unless the PivotService probe passes, so this should never
-      // run on a non-CorePlus (e.g. Legacy) worker — but guard anyway so a
-      // stray pivot request fails loudly instead of casting a non-CorePlus
+      // disabled unless `pivotServiceAvailable` resolved true, so this should
+      // never run on a non-CorePlus (e.g. Legacy) worker — but guard anyway so
+      // a stray pivot request fails loudly instead of casting a non-CorePlus
       // `dh` and dereferencing `coreplus` undefined.
       if (!isCorePlusDh(dh)) {
         throw new Error(
@@ -1126,47 +1133,14 @@ export function augmentPivotBuilderModel(
   const snapshotSourceSchema = (): { name: string; type: string }[] =>
     table.columns.map(({ name, type }) => ({ name, type }));
   let appliedSchema = snapshotSourceSchema();
-  // `lastKnownPivotAvailable` defaults to `false` and is only set by an
-  // explicit apply (hydration with a persisted config, or the sidebar), so a
-  // model that loaded without one has never probed. A restored column that
-  // makes the `ui` pivot again needs a real probe first.
-  const needsPivotProbe = (intent: PivotBuilderConfig): boolean =>
-    !lastKnownPivotAvailable &&
-    intent.ui != null &&
-    resolveEffectiveBuilderConfig(intent.ui, table.columns, {
-      pivotAvailable: true,
-      rollupAvailable:
-        (proxy as unknown as { isRollupAvailable?: boolean })
-          .isRollupAvailable === true,
-    }).pivot != null;
-  let schemaReapplyToken = 0;
-  const probeAndReapply = async (intent: PivotBuilderConfig): Promise<void> => {
-    const token = schemaReapplyToken;
-    let pivotAvailable = false;
-    try {
-      pivotAvailable = await probePivot();
-    } catch {
-      // Still re-apply so rollup/totals re-sanitize against the new schema
-      pivotAvailable = false;
-    }
-    // A user apply or a newer schema re-apply supersedes this probe's result.
-    if (intent !== lastIntent || token !== schemaReapplyToken) return;
-    await applyPivotBuilderConfigInternal(intent, {
-      schemaChanged: true,
-      pivotAvailable,
-    });
-  };
   const reapplyOnSchemaChange = (): void => {
     if (proxyAsAny.modelPromise != null) return;
     const schema = snapshotSourceSchema();
     if (deepEqual(schema, appliedSchema)) return;
     appliedSchema = schema;
-    schemaReapplyToken += 1;
-    const intent = lastIntent;
-    const reapply = needsPivotProbe(intent)
-      ? probeAndReapply(intent)
-      : applyPivotBuilderConfigInternal(intent, { schemaChanged: true });
-    reapply.catch(() => undefined);
+    applyPivotBuilderConfigInternal(lastIntent, { schemaChanged: true }).catch(
+      () => undefined
+    );
   };
   // Same-columns swaps end with only TABLE_CHANGED (see `flushPendingTotals`).
   proxy.addEventListener(
@@ -1177,16 +1151,6 @@ export function augmentPivotBuilderModel(
     IrisGridModel.EVENT.TABLE_CHANGED,
     reapplyOnSchemaChange
   );
-
-  const hostClose = proxy.close.bind(proxy);
-  Object.defineProperty(proxy, 'close', {
-    configurable: true,
-    value: (): void => {
-      // Drop a pending PivotService probe; the host only cancels `modelPromise`
-      schemaReapplyToken += 1;
-      hostClose();
-    },
-  });
 
   Object.defineProperty(proxy, 'rollupConfig', {
     configurable: true,
@@ -1264,17 +1228,10 @@ export function augmentPivotBuilderModel(
     config: PivotBuilderConfig,
     options: {
       skipStaleSnapshotUpdate?: boolean;
-      pivotAvailable?: boolean;
       /** Re-sanitize the unchanged intent; don't re-persist. */
       schemaChanged?: boolean;
     } = {}
   ): Promise<void> {
-    // Remember the caller's PivotService availability so the internal revert
-    // calls (which omit it) reuse the last external value. Never widened here
-    // to a default — only overwritten when a caller actually passes one.
-    if (options.pivotAvailable !== undefined) {
-      lastKnownPivotAvailable = options.pivotAvailable;
-    }
     // The pivot/rollup swap is routed through the host proxy's async
     // `setNextModel`, so the inner model is not updated synchronously.
     // `settle` resolves once any in-flight swap has finished (its
@@ -1367,8 +1324,8 @@ export function augmentPivotBuilderModel(
     // from `effective`.
     //
     // `rollupAvailable` is the host proxy's own live flag (rollup and Select
-    // Distinct are mutually exclusive); `pivotAvailable` is the remembered
-    // caller-supplied probe result.
+    // Distinct are mutually exclusive); `pivotAvailable` is whether the
+    // worker's PivotService resolved (see `pivotServiceAvailable`).
     const useUiDerivation = config.ui != null;
     const hostRollupAvailable =
       (proxy as unknown as { isRollupAvailable?: boolean })
@@ -1378,7 +1335,7 @@ export function augmentPivotBuilderModel(
           config.ui as PivotBuilderUiState,
           table.columns,
           {
-            pivotAvailable: lastKnownPivotAvailable,
+            pivotAvailable,
             rollupAvailable: hostRollupAvailable,
           }
         )
@@ -1441,7 +1398,7 @@ export function augmentPivotBuilderModel(
     // rollup on the row keys, or a standalone totals row when there are none —
     // carrying the pivot's own aggregations, the way a modern config degrades.
     const pivotUnavailable =
-      !useUiDerivation && effective.pivot != null && !lastKnownPivotAvailable;
+      !useUiDerivation && effective.pivot != null && !pivotAvailable;
     if (
       effective.pivot != null &&
       !pivotKeysAllStale &&
@@ -1671,16 +1628,17 @@ export function augmentPivotBuilderModel(
     enumerable: false,
     // Public entry point: all external callers (sidebar, hydration transform)
     // go through here, so staleness detection runs and the
-    // snapshot/notification behave exactly as before. Callers may pass
-    // `{ pivotAvailable }` (remembered for the internal revert calls that omit
-    // it). Only the internal revert call sites pass
-    // `{ skipStaleSnapshotUpdate: true }`.
-    value(
-      config: PivotBuilderConfig,
-      options: { pivotAvailable?: boolean } = {}
-    ): Promise<void> {
-      return applyPivotBuilderConfigInternal(config, options);
+    // snapshot/notification behave exactly as before. Only the internal revert
+    // call sites pass `{ skipStaleSnapshotUpdate: true }`.
+    value(config: PivotBuilderConfig): Promise<void> {
+      return applyPivotBuilderConfigInternal(config);
     },
+  });
+
+  Object.defineProperty(proxy, 'pivotServiceAvailable', {
+    configurable: true,
+    enumerable: false,
+    get: () => pivotServiceAvailable,
   });
 
   return proxy as unknown as PivotBuilderProxyModel;

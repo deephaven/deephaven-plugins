@@ -52,7 +52,7 @@ type ChainedPanelProps = WidgetPanelProps<DhType.Table> &
  * from the source table — that way the panel mounts identically on workers
  * with and without pivot support. The proxy is installed on every worker
  * (rollup and aggregate work on Legacy too); only the CorePlus-only pivot
- * path is gated — the PivotService probe disables the Pivot card, so the
+ * path is gated — `pivotServiceAvailable` disables the Pivot card, so the
  * Create Pivot page renders but pivots can't be requested where the service
  * can't be built.
  *

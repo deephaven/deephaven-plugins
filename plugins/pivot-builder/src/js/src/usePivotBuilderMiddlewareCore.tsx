@@ -13,7 +13,6 @@ import {
 } from '@deephaven/iris-grid';
 import { useApi } from '@deephaven/jsapi-bootstrap';
 import {
-  isCorePlusDh,
   usePivotMouseHandlers,
   usePivotRenderer,
   usePivotMetricCalculatorFactory,
@@ -29,7 +28,6 @@ import {
   type PivotBuilderErrorDetail,
   type PivotBuilderStaleColumnsDetail,
 } from './pivotBuilderModel';
-import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 import { makeCreatePivotTransform } from './makeCreatePivotTransform';
 import { makePivotModelTransform } from './makePivotModelTransform';
 import {
@@ -123,7 +121,6 @@ export function usePivotBuilderMiddlewareCore({
   getPersistedConfig = noPersistedConfig,
 }: PivotBuilderMiddlewareCoreParams): PivotBuilderMiddlewareCore {
   const dh = useApi();
-  const corePlusAvailable = isCorePlusDh(dh) === true;
 
   // Pivot overrides. Hooks must be unconditional. The renderer, mouse
   // handlers, metric-calculator factory, and theme are passed to the host as
@@ -256,26 +253,19 @@ export function usePivotBuilderMiddlewareCore({
 
   // PivotService availability, derived once here so both the widget- and
   // panel-path middlewares expose it to the sidebar identically (no per-path
-  // duplication). Pivot is CorePlus-only AND requires the newer PivotService
-  // API that builds a service from the source table; older CorePlus servers
-  // reject that call. Probe it (idempotent, cached per worker) once the model
-  // is available and gate the Pivot card on the result. `'loading'` until the
-  // probe settles so the sidebar waits rather than flashing "unavailable".
+  // duplication). The model owns the answer (`pivotServiceAvailable`, settled
+  // before the transform publishes it); `'loading'` until a builder model
+  // exists so the sidebar waits rather than flashing "unavailable".
   const [pivotServiceStatus, setPivotServiceStatus] =
     useState<PivotServiceStatus>('loading');
 
   useEffect(() => {
-    if (!corePlusAvailable) {
-      setPivotServiceStatus('unavailable');
-      return undefined;
-    }
     if (model == null || !isPivotBuilderIrisGridModel(model)) {
       setPivotServiceStatus('loading');
       return undefined;
     }
     let cancelled = false;
-    setPivotServiceStatus('loading');
-    probePivotServiceAvailable(dh, model.sourceTable).then(available => {
+    model.pivotServiceAvailable.then(available => {
       if (!cancelled) {
         setPivotServiceStatus(available ? 'ready' : 'unavailable');
       }
@@ -283,7 +273,7 @@ export function usePivotBuilderMiddlewareCore({
     return () => {
       cancelled = true;
     };
-  }, [corePlusAvailable, dh, model]);
+  }, [model]);
 
   const pivotServiceContextValue = useMemo(
     () => ({ status: pivotServiceStatus }),

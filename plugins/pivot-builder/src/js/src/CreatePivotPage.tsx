@@ -339,37 +339,30 @@ export function CreatePivotPage({
     // does). The no-op catch keeps no-floating-promises happy (settle never
     // rejects).
     model
-      .applyPivotBuilderConfig(
-        {
-          pivot,
-          rollup,
-          totals,
-          // Persist the full card UI state (switch positions + contents) so the
-          // sidebar restores exactly what the user left — the derived
-          // pivot/rollup/totals above collapse "card off" and "card on but
-          // empty" into the same value and so can't recover the switches (or a
-          // toggled-off card's contents) on their own. The model also
-          // re-derives from this `ui` on reload, so it must be complete.
-          ui: {
-            globalOn,
-            rollupRowsOn,
-            rollupRows,
-            includeConstituents,
-            nonAggregatedInRollup,
-            aggregatesOn,
-            aggregations: aggregationSettings,
-            pivotColumnsOn,
-            pivotColumns,
-            filterableOn: placeholderFilterableOn,
-            filterableColumns: placeholderFilterable,
-          },
+      .applyPivotBuilderConfig({
+        pivot,
+        rollup,
+        totals,
+        // Persist the full card UI state (switch positions + contents) so the
+        // sidebar restores exactly what the user left — the derived
+        // pivot/rollup/totals above collapse "card off" and "card on but
+        // empty" into the same value and so can't recover the switches (or a
+        // toggled-off card's contents) on their own. The model also
+        // re-derives from this `ui` on reload, so it must be complete.
+        ui: {
+          globalOn,
+          rollupRowsOn,
+          rollupRows,
+          includeConstituents,
+          nonAggregatedInRollup,
+          aggregatesOn,
+          aggregations: aggregationSettings,
+          pivotColumnsOn,
+          pivotColumns,
+          filterableOn: placeholderFilterableOn,
+          filterableColumns: placeholderFilterable,
         },
-        // The model re-derives pivot/rollup/totals from `ui` against the live
-        // schema (same `resolveEffectiveBuilderConfig`); pass the sidebar's
-        // resolved availability so its derivation matches the one just
-        // computed above.
-        { pivotAvailable }
-      )
+      })
       .catch(() => {
         // settle() never rejects; no-op catch satisfies no-floating-promises.
       });

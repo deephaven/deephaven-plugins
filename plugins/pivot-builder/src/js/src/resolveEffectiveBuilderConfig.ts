@@ -25,7 +25,7 @@ export interface EffectiveBuilderConfig {
  * Feature availability the derivation gates on. `rollupAvailable` reflects
  * whether the host model can currently apply a rollup (rollup and Select
  * Distinct are mutually exclusive); `pivotAvailable` reflects whether the
- * worker's PivotService probe reported `ready`. Both gate their respective
+ * worker's PivotService resolved (`pivotServiceAvailable`). Both gate their
  * cards off when false (a rollup/pivot write would otherwise silently no-op or
  * hang), falling back to a lower mode.
  */
