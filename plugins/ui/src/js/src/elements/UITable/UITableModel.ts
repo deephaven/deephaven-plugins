@@ -36,6 +36,7 @@ import JsTableProxy, { type UITableLayoutHints } from './JsTableProxy';
 import JsTreeTableProxy from './JsTreeTableProxy';
 import { resolveNamedScale } from './ColorScales';
 import { interpolateColor, normalizeValue } from '../utils/HeatmapUtils';
+import { createForwardingProxy } from '../utils/ProxyUtils';
 
 /**
  * Create a UITableModel.
@@ -343,69 +344,15 @@ class UITableModel extends IrisGridModel {
 
     this.format = format;
 
-    // The prototype is fixed, so how a prop resolves against it can be cached.
-    // The get trap runs for every model access while rendering each cell, so
-    // avoiding repeated descriptor lookups is significant.
-    const PROTO_GETTER = 1;
-    const PROTO_PROP = 2;
-    const PROTO_NONE = 3;
-    const protoLookupCache = new Map<PropertyKey, number>();
-    const getProtoLookup = (target: object, prop: PropertyKey): number => {
-      let lookup = protoLookupCache.get(prop);
-      if (lookup === undefined) {
-        const proto = Object.getPrototypeOf(target);
-        const descriptor = Object.getOwnPropertyDescriptor(proto, prop);
-        if (descriptor?.get != null) {
-          lookup = PROTO_GETTER;
-        } else if (descriptor != null) {
-          lookup = PROTO_PROP;
-        } else {
-          lookup = PROTO_NONE;
-        }
-        protoLookupCache.set(prop, lookup);
-      }
-      return lookup;
-    };
-
+    // Inner model methods run with the caller's `this`. When called on this
+    // model, IrisGridProxyModel keeps that `this`, so inner methods see the
+    // overrides here (e.g. `textForCell` calling the overridden
+    // `formatForCell`). When this class calls `this.model.fn()`, they run
+    // directly on the inner model.
     // eslint-disable-next-line no-constructor-return
-    return new Proxy(this, {
-      // We want to use any properties on the proxy model if defined
-      // If not, then proxy to the underlying model
-      get(target, prop, receiver) {
-        const protoLookup = getProtoLookup(target, prop);
-
-        // Getter functions are on the prototype
-        if (protoLookup === PROTO_GETTER) {
-          return Reflect.get(target, prop, receiver);
-        }
-
-        if (
-          protoLookup === PROTO_PROP ||
-          Object.prototype.hasOwnProperty.call(target, prop)
-        ) {
-          return Reflect.get(target, prop);
-        }
-
-        // Inner model methods are returned unbound so they run with the
-        // caller's `this`. When called on this model, IrisGridProxyModel keeps
-        // that `this`, so inner methods see the overrides here (e.g.
-        // `textForCell` calling the overridden `formatForCell`). When this
-        // class calls `this.model.fn()`, they run directly on the inner model.
-        return Reflect.get(target.model, prop);
-      },
-      set(target, prop, value) {
-        const proxyHasSetter =
-          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), prop)
-            ?.set != null;
-
-        const proxyHasProp = Object.prototype.hasOwnProperty.call(target, prop);
-
-        if (proxyHasSetter || proxyHasProp) {
-          return Reflect.set(target, prop, value);
-        }
-
-        return Reflect.set(target.model, prop, value);
-      },
+    return createForwardingProxy(this, {
+      getInner: target => target.model,
+      basePrototype: IrisGridModel.prototype,
     });
   }
 
