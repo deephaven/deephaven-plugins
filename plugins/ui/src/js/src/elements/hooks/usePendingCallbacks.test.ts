@@ -2,8 +2,15 @@ import { act, renderHook } from '@testing-library/react';
 import usePendingCallbacks, {
   CALLBACK_PENDING_CLASS_NAME,
   CALLBACK_PENDING_FIELD_CLASS_NAME,
+  CALLBACK_PENDING_OPEN_CLASS_NAME,
+  type PendingPropsOptions,
   usePendingProps,
 } from './usePendingCallbacks';
+
+const neverResolves = () =>
+  new Promise<void>(() => {
+    // Never resolves
+  });
 
 describe('usePendingCallbacks', () => {
   it('returns undefined for an undefined callback', () => {
@@ -78,7 +85,7 @@ describe('usePendingProps', () => {
     const { result } = renderHook(() =>
       usePendingProps(
         { label: 'Label', onChange, UNSAFE_className: 'custom' },
-        true
+        { isField: true }
       )
     );
     expect(result.current.label).toBe('Label');
@@ -115,5 +122,29 @@ describe('usePendingProps', () => {
       result.current.onPress();
     });
     expect(result.current.UNSAFE_className).toBe(CALLBACK_PENDING_CLASS_NAME);
+  });
+
+  it.each<
+    [
+      string,
+      {
+        onPress: typeof neverResolves;
+        isQuiet?: boolean;
+        UNSAFE_className?: string;
+      },
+      PendingPropsOptions | undefined,
+    ]
+  >([
+    ['open elements', { onPress: neverResolves }, { isOpen: true }],
+    ['quiet elements', { onPress: neverResolves, isQuiet: true }, undefined],
+  ])('adds the open class name for %s', (_, props, options) => {
+    const { result } = renderHook(() => usePendingProps(props, options));
+
+    act(() => {
+      result.current.onPress();
+    });
+    expect(result.current.UNSAFE_className).toBe(
+      `${CALLBACK_PENDING_CLASS_NAME} ${CALLBACK_PENDING_OPEN_CLASS_NAME}`
+    );
   });
 });

@@ -28,7 +28,7 @@ export function Link(props: LinkProps): JSX.Element {
     onKeyDown: propOnKeyDown,
     onKeyUp: propOnKeyUp,
     ...otherProps
-  } = usePendingProps(props);
+  } = usePendingProps(props, { isOpen: true });
 
   const navigateContext = useNavigateContext();
   const onPressStart = usePressEventCallback(propOnPressStart);

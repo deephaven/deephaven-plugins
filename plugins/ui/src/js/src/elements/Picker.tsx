@@ -35,7 +35,7 @@ export function Picker(
     onChange: propOnChange,
     onSelectionChange: propOnSelectionChange,
     ...otherPickerProps
-  } = usePickerProps(usePendingProps(props, true));
+  } = usePickerProps(usePendingProps(props, { isField: true }));
   const [selectedKey, onChange] = useOptimisticValue(
     propSelectedKey,
     propOnChange ?? propOnSelectionChange

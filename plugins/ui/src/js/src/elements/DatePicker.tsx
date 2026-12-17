@@ -46,7 +46,10 @@ export function DatePicker(
     value: propValue,
     onChange: propOnChange = EMPTY_FUNCTION,
     ...otherProps
-  } = useDateComponentProps(usePendingProps(props, true), timeZone);
+  } = useDateComponentProps(
+    usePendingProps(props, { isField: true }),
+    timeZone
+  );
 
   const [value, onChange] = useDebouncedOnChange<DateValue | null>(
     propValue ?? defaultValue,

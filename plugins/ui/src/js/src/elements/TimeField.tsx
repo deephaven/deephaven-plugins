@@ -42,7 +42,10 @@ export function TimeField(
     value: propValue,
     onChange: propOnChange = EMPTY_FUNCTION,
     ...otherProps
-  } = useTimeComponentProps(usePendingProps(props, true), timeZone);
+  } = useTimeComponentProps(
+    usePendingProps(props, { isField: true }),
+    timeZone
+  );
 
   const [value, onChange] = useDebouncedOnChange<TimeValue | null>(
     propValue ?? defaultValue,

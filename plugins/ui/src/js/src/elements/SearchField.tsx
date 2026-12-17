@@ -30,7 +30,7 @@ export function SearchField(
     onKeyUp: propOnKeyUp,
     onChange: propOnChange,
     ...otherProps
-  } = usePendingProps(props, true);
+  } = usePendingProps(props, { isField: true });
 
   const onSubmit = useConditionalCallback(
     propOnSubmit != null,

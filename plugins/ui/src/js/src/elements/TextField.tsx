@@ -9,7 +9,10 @@ import { type SerializedTextInputEventProps } from './model';
 export function TextField(
   props: SerializedTextInputEventProps<DHCTextFieldProps, string>
 ): JSX.Element {
-  const textFieldProps = useTextInputProps(usePendingProps(props, true), '');
+  const textFieldProps = useTextInputProps(
+    usePendingProps(props, { isField: true }),
+    ''
+  );
 
   // eslint-disable-next-line react/jsx-props-no-spreading
   return <DHCTextField {...textFieldProps} />;

@@ -37,7 +37,7 @@ export function ComboBox(
     inputValue: propInputValue,
     onInputChange: propOnInputChange,
     ...otherPickerProps
-  } = usePickerProps(usePendingProps(props, true));
+  } = usePickerProps(usePendingProps(props, { isField: true }));
   const [selectedKey, onChange] = useOptimisticValue(
     propSelectedKey,
     propOnChange ?? propOnSelectionChange

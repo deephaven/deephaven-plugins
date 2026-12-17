@@ -25,7 +25,10 @@ export function RadioGroup(
     value: propValue,
     onChange: propOnChange,
     ...props
-  } = usePendingProps(serializedProps, true);
+  } = usePendingProps(serializedProps, {
+    isField: true,
+    isOpen: true,
+  });
   const [value, onChange] = useOptimisticValue(propValue, propOnChange);
   const onFocus = useFocusEventCallback(serializedOnFocus);
   const onBlur = useFocusEventCallback(serializedOnBlur);

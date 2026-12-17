@@ -23,7 +23,7 @@ export function Radio(serializedProps: SerializedRadioProps): JSX.Element {
     value: valueProp,
     children,
     ...props
-  } = usePendingProps(serializedProps);
+  } = usePendingProps(serializedProps, { isOpen: true });
   const onFocus = useFocusEventCallback(serializedOnFocus);
   const onBlur = useFocusEventCallback(serializedOnBlur);
   const onKeyDown = useKeyboardEventCallback(serializedOnKeyDown);

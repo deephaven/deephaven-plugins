@@ -32,9 +32,11 @@ any of its callbacks are unresolved. No API change and no opt-in.
 
 - Server: hold each JSON-RPC response until after the render it triggered has been sent, so "resolved" means "the UI
   is up to date".
-- Client: `usePendingProps` wraps function props, counts unresolved promises, and adds `ui-callback-pending`. CSS draws
-  a highlight travelling around the border (around the input for fields) and sets `cursor: progress`, after a 150ms
-  delay so fast handlers never show it.
+- Client: `usePendingProps` wraps function props, counts unresolved promises, and adds `ui-callback-pending`, which
+  sets `cursor: progress`. The CSS shows the state in two steps so fast handlers never show it: after 150ms the content
+  dims, and after 1s a highlight travels around the border (around the input for fields). Open components with no
+  border to draw on (links, radios, radio groups and anything quiet) get a bar sliding underneath instead
+  (`ui-callback-pending-open`).
 - `useOptimisticValue` keeps the user's new selection shown on pickers, combo boxes, multi selects and radio groups
   until the change resolves. The latest change wins.
 - Covered: buttons, action/toggle/logic buttons, links, text/number/search/date/time fields, pickers, combo box,

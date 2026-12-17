@@ -47,7 +47,10 @@ export function DateRangePicker(
     value: propValue,
     onChange: propOnChange = EMPTY_FUNCTION,
     ...otherProps
-  } = useDateRangePickerProps(usePendingProps(props, true), timeZone);
+  } = useDateRangePickerProps(
+    usePendingProps(props, { isField: true }),
+    timeZone
+  );
 
   const [value, onChange] = useDebouncedOnChange<RangeValue<DateValue> | null>(
     propValue ?? defaultValue,

@@ -9,7 +9,9 @@ import { type SerializedTextInputEventProps } from './model';
 export function NumberField(
   props: SerializedTextInputEventProps<DHCNumberFieldProps, number>
 ): JSX.Element {
-  const numberFieldProps = useTextInputProps(usePendingProps(props, true));
+  const numberFieldProps = useTextInputProps(
+    usePendingProps(props, { isField: true })
+  );
 
   // eslint-disable-next-line react/jsx-props-no-spreading
   return <DHCNumberField {...numberFieldProps} />;

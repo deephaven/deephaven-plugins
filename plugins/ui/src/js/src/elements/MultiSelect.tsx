@@ -28,7 +28,7 @@ export function MultiSelect(
     inputValue: propInputValue,
     onInputChange: propOnInputChange,
     ...otherMultiSelectProps
-  } = useMultiSelectProps(usePendingProps(props, true));
+  } = useMultiSelectProps(usePendingProps(props, { isField: true }));
   const [selectedKeys, onChange] = useOptimisticValue(
     propSelectedKeys,
     propOnChange ?? propOnSelectionChange

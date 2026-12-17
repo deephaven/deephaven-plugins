@@ -8,6 +8,19 @@ export const CALLBACK_PENDING_CLASS_NAME = 'ui-callback-pending';
 
 export const CALLBACK_PENDING_FIELD_CLASS_NAME = 'ui-callback-pending-field';
 
+export const CALLBACK_PENDING_OPEN_CLASS_NAME = 'ui-callback-pending-open';
+
+export type PendingPropsOptions = {
+  /** The element is a field, so the pending state is shown around the input instead of the label */
+  isField?: boolean;
+
+  /**
+   * The element has no border to draw on, so a bar is shown under it instead.
+   * Quiet elements (`isQuiet` prop) are always open.
+   */
+  isOpen?: boolean;
+};
+
 type AnyCallback = (...args: never[]) => unknown;
 
 export type TrackCallback = <A extends unknown[], R>(
@@ -60,15 +73,18 @@ export function usePendingCallbacks(): {
 /**
  * Track the server callbacks passed in as props, and add a class name to show a pending state while any are running.
  * @param props Props from the server. Every function prop is a server callback.
- * @param isField Whether the element is a field, so the pending state is shown around the input instead of the label
+ * @param options How the pending state is shown for this element
  * @returns The props with callbacks wrapped and `UNSAFE_className` updated
  */
 export function usePendingProps<P extends object>(
   props: P,
-  isField = false
+  { isField = false, isOpen = false }: PendingPropsOptions = {}
 ): P {
   const { isPending, trackCallback } = usePendingCallbacks();
-  const { UNSAFE_className } = props as { UNSAFE_className?: string };
+  const { UNSAFE_className, isQuiet } = props as {
+    UNSAFE_className?: string;
+    isQuiet?: boolean;
+  };
 
   const trackedProps: Record<string, unknown> = {};
   Object.entries(props).forEach(([key, value]) => {
@@ -80,6 +96,8 @@ export function usePendingProps<P extends object>(
   trackedProps.UNSAFE_className = classNames(UNSAFE_className, {
     [CALLBACK_PENDING_CLASS_NAME]: isPending,
     [CALLBACK_PENDING_FIELD_CLASS_NAME]: isPending && isField,
+    [CALLBACK_PENDING_OPEN_CLASS_NAME]:
+      isPending && (isOpen || isQuiet === true),
   });
 
   return trackedProps as P;
