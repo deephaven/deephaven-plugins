@@ -1293,15 +1293,18 @@ describe('schema change re-apply', () => {
       col('price', DOUBLE),
     ]);
     const setNextModel = jest.spyOn(host, 'setNextModel');
-    await proxy.applyPivotBuilderConfig({
-      pivot: makePivot({
-        rowKeys: ['region'],
-        columnKeys: ['side', 'Foo'],
-        aggregations: [{ operation: 'Sum', columns: ['price'] }],
-      }),
-      rollup: null,
-      totals: null,
-    });
+    await proxy.applyPivotBuilderConfig(
+      {
+        pivot: makePivot({
+          rowKeys: ['region'],
+          columnKeys: ['side', 'Foo'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      },
+      { pivotAvailable: true }
+    );
     await flushMicrotasks();
     const buildsBefore = setNextModel.mock.calls.length;
     expect(buildsBefore).toBeGreaterThan(0);
@@ -1328,15 +1331,18 @@ describe('schema change re-apply', () => {
         col(aggColumn, DOUBLE),
       ]);
       const setNextModel = jest.spyOn(host, 'setNextModel');
-      await proxy.applyPivotBuilderConfig({
-        pivot: makePivot({
-          rowKeys: ['region'],
-          columnKeys: ['side'],
-          aggregations: [{ operation: 'Sum', columns: [aggColumn] }],
-        }),
-        rollup: null,
-        totals: null,
-      });
+      await proxy.applyPivotBuilderConfig(
+        {
+          pivot: makePivot({
+            rowKeys: ['region'],
+            columnKeys: ['side'],
+            aggregations: [{ operation: 'Sum', columns: [aggColumn] }],
+          }),
+          rollup: null,
+          totals: null,
+        },
+        { pivotAvailable: true }
+      );
       await flushMicrotasks();
       const buildsBefore = setNextModel.mock.calls.length;
 
@@ -1582,9 +1588,10 @@ describe('makePivotModelTransform — CorePlus-gated pivot availability', () => 
 
   // Hydration awaits the PivotService probe before applying the persisted
   // config, so the rollup write (and its simulated swap) lands a few
-  // microtasks after `transform()` is called.
+  // microtasks after `transform()` is called. Bounded so a regression fails
+  // the assertion instead of spinning the microtask queue past Jest's timer.
   const awaitHydrationWrite = async (host: FakeHostModel): Promise<void> => {
-    while (host.hostRollupWrites.length === 0) {
+    for (let i = 0; i < 10 && host.hostRollupWrites.length === 0; i += 1) {
       // eslint-disable-next-line no-await-in-loop
       await flushMicrotasks();
     }
@@ -1723,5 +1730,55 @@ describe('makePivotModelTransform — CorePlus-gated pivot availability', () => 
       (host.hostRollupWrites[0] as { groupingColumns: string[] })
         .groupingColumns
     ).toEqual(['A']);
+  });
+
+  it('downgrades a legacy (no-ui) pivot to a rollup on its row keys when the probe fails', async () => {
+    // Older CorePlus runtime: `getInstance(table)` rejects. A legacy config has
+    // no `ui` to re-derive from, so the model itself must honor the failed
+    // probe — otherwise the build would reject into the host's fatal path.
+    const oldCorePlusDh = {
+      coreplus: {
+        pivot: {
+          PivotService: {
+            getInstance: () => Promise.reject(new Error('unsupported')),
+          },
+        },
+      },
+    } as never;
+    const original = new FakeOriginalModel([
+      col('region', STRING),
+      col('side', STRING),
+      col('price', DOUBLE),
+    ]);
+    const host = new FakeHostModel(original);
+    const setNextModel = jest.spyOn(host, 'setNextModel');
+
+    const persisted: PivotBuilderConfig = {
+      pivot: makePivot({
+        rowKeys: ['region'],
+        columnKeys: ['side'],
+        aggregations: [{ operation: 'Sum', columns: ['price'] }],
+      }),
+      rollup: null,
+      totals: null,
+    };
+
+    const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+    const restored = transform(host as unknown as IrisGridModel);
+    await awaitHydrationWrite(host);
+    host.settleSwap();
+    const augmented = (await restored) as unknown as PivotBuilderProxyModel;
+
+    expect(augmented.pivotConfig).toBeNull();
+    expect(host.hostRollupWrites).toHaveLength(1);
+    expect(
+      (host.hostRollupWrites[0] as { groupingColumns: string[] })
+        .groupingColumns
+    ).toEqual(['region']);
+    // Saved intent is preserved: the raw pivot stays in the builder config.
+    expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+    // Pivot builds route through `setNextModel`; the fake's rollup write
+    // does not, so no call means no pivot build was attempted.
+    expect(setNextModel).not.toHaveBeenCalled();
   });
 });

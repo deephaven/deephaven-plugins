@@ -666,9 +666,10 @@ export interface PivotBuilderProxyModel extends IrisGridModel {
    *
    * `options.pivotAvailable` tells the model whether the PivotService probe
    * reported the worker can build pivots (callers hold the probe result; the
-   * model only probes itself on a schema-change re-apply). It is consulted only
-   * when `config.ui` is present (the modern re-derivation path) and remembered
-   * across the internal revert calls that omit it.
+   * model only probes itself on a schema-change re-apply). The modern path
+   * folds it into the `config.ui` re-derivation; the legacy path (no `ui`)
+   * uses it to downgrade a persisted pivot to a rollup on its row keys. It is
+   * remembered across the internal revert calls that omit it.
    */
   applyPivotBuilderConfig: (
     config: PivotBuilderConfig,
@@ -779,11 +780,9 @@ export function augmentPivotBuilderModel(
 
   // Last explicitly-passed PivotService availability. Callers (the sidebar,
   // and the hydration transform after its probe) pass it in; internal revert
-  // calls
-  // (`recoverFromPivotFailure`) omit it and reuse this remembered value. Only
-  // consulted on the modern `config.ui`-driven re-derivation path — a stale
-  // `false` never matters on the legacy path (which ignores it). Defaults to
-  // `false`: a pivot can't be built before the probe confirms availability.
+  // calls (`recoverFromPivotFailure`) omit it and reuse this remembered value.
+  // Defaults to `false`: a pivot can't be built before the probe confirms
+  // availability.
   let lastKnownPivotAvailable = false;
 
   let current: PivotConfig | null = null;
@@ -1433,10 +1432,19 @@ export function augmentPivotBuilderModel(
       sanitizedPivotRequest != null &&
       sanitizedPivotRequest.columnKeys.length === 0 &&
       sanitizedPivotRequest.rowKeys.length > 0;
+    // LEGACY-path gate: the modern derivation folds `pivotAvailable` into
+    // `pivotActive`, but a legacy config has no `ui` to re-derive from, so its
+    // persisted pivot would otherwise be built regardless. Without a confirmed
+    // PivotService that `createPivotTable` rejects into the host's fatal
+    // `REQUEST_FAILED` path, so fall through to rollup/totals instead and
+    // reconstruct a rollup on the row keys (same salvage as the all-stale
+    // column-keys case) — the way a modern config degrades.
+    const pivotUnavailable = !useUiDerivation && !lastKnownPivotAvailable;
     if (
       effective.pivot != null &&
       !pivotKeysAllStale &&
-      !pivotColumnKeysAllStale
+      !pivotColumnKeysAllStale &&
+      !pivotUnavailable
     ) {
       // Pivot supersedes rollup/totals. The pivot itself is built off
       // the source table directly, so we don't apply rollup/totals to
@@ -1511,18 +1519,23 @@ export function augmentPivotBuilderModel(
     // collapses to "grouping only, no column pivot" — reconstruct a genuine
     // rollup keyed on the surviving row keys instead of asking the pivot
     // service for a degenerate 0-column-key pivot (see `pivotColumnKeysAllStale`
-    // above). This is a LEGACY-path salvage: on the modern path
+    // above). The same salvage serves a legacy pivot the worker can't build
+    // (`pivotUnavailable`). This is a LEGACY-path salvage: on the modern path
     // `resolveEffectiveBuilderConfig` already gates `pivotActive` on a live
-    // pivot column, so `effective.pivot` never has all-stale column keys and
-    // `pivotColumnKeysAllStale` is always false — the derivation produces the
-    // rollup/totals directly instead. Self-contained from `sanitizedPivotRequest`
+    // pivot column and on availability, so `effective.pivot` never reaches
+    // here — the derivation produces the rollup/totals directly instead.
+    // Self-contained from `sanitizedPivotRequest`
     // (guaranteed live row keys) + `config.ui` when present (but on the legacy
     // path `config.ui` is null, so the `?? true` defaults match
     // `getModelRollupConfig`'s OWN defaults). Passed through
     // `sanitizeRollupConfig` for the same empty-operation cleanup the genuine
     // rollup path gets.
+    const salvageRollupFromPivot =
+      sanitizedPivotRequest != null &&
+      sanitizedPivotRequest.rowKeys.length > 0 &&
+      (pivotColumnKeysAllStale || pivotUnavailable);
     const rollupFromPivotCandidate =
-      pivotColumnKeysAllStale && sanitizedPivotRequest != null
+      salvageRollupFromPivot && sanitizedPivotRequest != null
         ? IrisGridUtils.getModelRollupConfig(
             table.columns,
             {
