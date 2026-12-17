@@ -17,6 +17,7 @@ import {
   type EffectiveBuilderConfig,
 } from './resolveEffectiveBuilderConfig';
 import { probePivotServiceAvailable } from './probePivotServiceAvailable';
+import { aggregationsFromPivot } from './seedPivotBuilderUiState';
 
 const log = Log.module('@deephaven/js-plugin-pivot-builder/pivotBuilderModel');
 
@@ -1436,10 +1437,11 @@ export function augmentPivotBuilderModel(
     // `pivotActive`, but a legacy config has no `ui` to re-derive from, so its
     // persisted pivot would otherwise be built regardless. Without a confirmed
     // PivotService that `createPivotTable` rejects into the host's fatal
-    // `REQUEST_FAILED` path, so fall through to rollup/totals instead and
-    // reconstruct a rollup on the row keys (same salvage as the all-stale
-    // column-keys case) — the way a modern config degrades.
-    const pivotUnavailable = !useUiDerivation && !lastKnownPivotAvailable;
+    // `REQUEST_FAILED` path, so fall through to rollup/totals instead — a
+    // rollup on the row keys, or a standalone totals row when there are none —
+    // carrying the pivot's own aggregations, the way a modern config degrades.
+    const pivotUnavailable =
+      !useUiDerivation && effective.pivot != null && !lastKnownPivotAvailable;
     if (
       effective.pivot != null &&
       !pivotKeysAllStale &&
@@ -1534,6 +1536,20 @@ export function augmentPivotBuilderModel(
       sanitizedPivotRequest != null &&
       sanitizedPivotRequest.rowKeys.length > 0 &&
       (pivotColumnKeysAllStale || pivotUnavailable);
+    // Aggregations for the salvaged rollup/totals. A `ui` carries the card
+    // state; a legacy pivot (no `ui`) carries its saved aggregations on the
+    // pivot itself, so those are carried over whether the salvage is for
+    // stale column keys or an unavailable service.
+    const salvageAggregationSettings: AggregationSettings =
+      config.ui?.aggregatesOn === true && config.ui?.aggregations != null
+        ? config.ui.aggregations
+        : {
+            aggregations:
+              sanitizedPivotRequest != null
+                ? aggregationsFromPivot(sanitizedPivotRequest.aggregations)
+                : [],
+            showOnTop: false,
+          };
     const rollupFromPivotCandidate =
       salvageRollupFromPivot && sanitizedPivotRequest != null
         ? IrisGridUtils.getModelRollupConfig(
@@ -1549,13 +1565,11 @@ export function augmentPivotBuilderModel(
                 config.ui?.nonAggregatedInRollup ?? true,
               includeDescriptions: true,
             },
-            config.ui?.aggregatesOn === true && config.ui?.aggregations != null
-              ? config.ui.aggregations
-              : { aggregations: [], showOnTop: false }
+            salvageAggregationSettings
           )
         : null;
     // `getModelRollupConfig` only returns `null` when its `columns` param is
-    // empty, which can't happen here (`pivotColumnKeysAllStale` guarantees
+    // empty, which can't happen here (`salvageRollupFromPivot` guarantees
     // `sanitizedPivotRequest.rowKeys.length > 0`) — the null check is purely
     // to satisfy the type signature.
     const fallbackRollupFromPivot =
@@ -1597,7 +1611,28 @@ export function augmentPivotBuilderModel(
       effective.totals != null
         ? sanitizeTotalsConfig(effective.totals, table.columns)
         : null;
-    const totalsToApply = sanitizedTotals;
+    // A legacy pivot the worker can't build and that has no row keys has
+    // nothing to group by, so its aggregations become a standalone totals row
+    // — mirroring the modern derivation's no-pivot/no-rollup branch. A pivot
+    // whose keys ALL went stale stays on the existing empty-shell path.
+    const salvageTotalsFromPivot =
+      pivotUnavailable &&
+      !pivotKeysAllStale &&
+      sanitizedPivotRequest != null &&
+      sanitizedPivotRequest.rowKeys.length === 0 &&
+      salvageAggregationSettings.aggregations.length > 0;
+    const totalsFromPivotCandidate = salvageTotalsFromPivot
+      ? IrisGridUtils.getModelTotalsConfig(
+          table.columns,
+          undefined,
+          salvageAggregationSettings
+        )
+      : null;
+    const fallbackTotalsFromPivot =
+      totalsFromPivotCandidate != null
+        ? sanitizeTotalsConfig(totalsFromPivotCandidate, table.columns)
+        : null;
+    const totalsToApply = sanitizedTotals ?? fallbackTotalsFromPivot;
     const effectiveInnerTotals =
       pendingTotals !== undefined ? pendingTotals : appliedInnerTotals;
     if (!deepEqual(totalsToApply, effectiveInnerTotals)) {

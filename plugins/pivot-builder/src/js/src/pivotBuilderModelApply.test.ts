@@ -667,23 +667,27 @@ describe('applyPivotBuilderConfig — pivot column-loss rollup fallback', () => 
     });
   });
 
-  it('reconstructs a rollup with getModelRollupConfig defaults when ui is entirely absent (very old config)', async () => {
+  it('reconstructs a rollup carrying the pivot aggregations when ui is entirely absent (very old config)', async () => {
     const { proxy, host } = makeProxy([
       col('region', STRING),
       col('price', DOUBLE),
     ]);
-    // `config.ui` omitted entirely (predating the `ui` field). No aggregation
-    // salvage source, so the fallback rollup uses `getModelRollupConfig`'s own
-    // defaults: constituents on, non-aggregated passthrough on (First price).
-    const p = proxy.applyPivotBuilderConfig({
-      pivot: makePivot({
-        rowKeys: ['region'],
-        columnKeys: ['goneCol'],
-        aggregations: [{ operation: 'Sum', columns: ['price'] }],
-      }),
-      rollup: null,
-      totals: null,
-    });
+    // `config.ui` omitted entirely (predating the `ui` field). The pivot's
+    // own aggregations are the saved intent, so the fallback rollup folds
+    // them in; constituents/passthrough use `getModelRollupConfig`'s own
+    // defaults.
+    const p = proxy.applyPivotBuilderConfig(
+      {
+        pivot: makePivot({
+          rowKeys: ['region'],
+          columnKeys: ['goneCol'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      },
+      { pivotAvailable: true }
+    );
     host.settleSwap();
     await p;
 
@@ -693,7 +697,7 @@ describe('applyPivotBuilderConfig — pivot column-loss rollup fallback', () => 
       groupingColumns: ['region'],
       includeConstituents: true,
       includeDescriptions: true,
-      aggregations: { First: ['price'] },
+      aggregations: { Sum: ['price'] },
     });
   });
 
@@ -1732,7 +1736,7 @@ describe('makePivotModelTransform — CorePlus-gated pivot availability', () => 
     ).toEqual(['A']);
   });
 
-  it('downgrades a legacy (no-ui) pivot to a rollup on its row keys when the probe fails', async () => {
+  describe('legacy (no-ui) pivot hydration when the probe fails', () => {
     // Older CorePlus runtime: `getInstance(table)` rejects. A legacy config has
     // no `ui` to re-derive from, so the model itself must honor the failed
     // probe — otherwise the build would reject into the host's fatal path.
@@ -1745,40 +1749,77 @@ describe('makePivotModelTransform — CorePlus-gated pivot availability', () => 
         },
       },
     } as never;
-    const original = new FakeOriginalModel([
+    const columns = [
       col('region', STRING),
       col('side', STRING),
       col('price', DOUBLE),
-    ]);
-    const host = new FakeHostModel(original);
-    const setNextModel = jest.spyOn(host, 'setNextModel');
+    ];
 
-    const persisted: PivotBuilderConfig = {
-      pivot: makePivot({
-        rowKeys: ['region'],
-        columnKeys: ['side'],
-        aggregations: [{ operation: 'Sum', columns: ['price'] }],
-      }),
-      rollup: null,
-      totals: null,
-    };
+    it('downgrades to a rollup on the row keys, carrying the pivot aggregations', async () => {
+      const original = new FakeOriginalModel(columns);
+      const host = new FakeHostModel(original);
+      const setNextModel = jest.spyOn(host, 'setNextModel');
 
-    const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
-    const restored = transform(host as unknown as IrisGridModel);
-    await awaitHydrationWrite(host);
-    host.settleSwap();
-    const augmented = (await restored) as unknown as PivotBuilderProxyModel;
+      const persisted: PivotBuilderConfig = {
+        pivot: makePivot({
+          rowKeys: ['region'],
+          columnKeys: ['side'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      };
 
-    expect(augmented.pivotConfig).toBeNull();
-    expect(host.hostRollupWrites).toHaveLength(1);
-    expect(
-      (host.hostRollupWrites[0] as { groupingColumns: string[] })
-        .groupingColumns
-    ).toEqual(['region']);
-    // Saved intent is preserved: the raw pivot stays in the builder config.
-    expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
-    // Pivot builds route through `setNextModel`; the fake's rollup write
-    // does not, so no call means no pivot build was attempted.
-    expect(setNextModel).not.toHaveBeenCalled();
+      const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+      const restored = transform(host as unknown as IrisGridModel);
+      await awaitHydrationWrite(host);
+      host.settleSwap();
+      const augmented = (await restored) as unknown as PivotBuilderProxyModel;
+
+      expect(augmented.pivotConfig).toBeNull();
+      expect(host.hostRollupWrites).toHaveLength(1);
+      expect(host.hostRollupWrites[0]).toMatchObject({
+        groupingColumns: ['region'],
+        aggregations: { Sum: ['price'] },
+      });
+      expect(original.totalsWrites).toHaveLength(0);
+      // Saved intent is preserved: the raw pivot stays in the builder config.
+      expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+      // Pivot builds route through `setNextModel`; the fake's rollup write
+      // does not, so no call means no pivot build was attempted.
+      expect(setNextModel).not.toHaveBeenCalled();
+    });
+
+    it('downgrades to a standalone totals row when the pivot has no row keys', async () => {
+      const original = new FakeOriginalModel(columns);
+      const host = new FakeHostModel(original);
+      const setNextModel = jest.spyOn(host, 'setNextModel');
+
+      const persisted: PivotBuilderConfig = {
+        pivot: makePivot({
+          rowKeys: [],
+          columnKeys: ['side'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      };
+
+      const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+      const augmented = (await transform(
+        host as unknown as IrisGridModel
+      )) as unknown as PivotBuilderProxyModel;
+
+      expect(augmented.pivotConfig).toBeNull();
+      expect(host.hostRollupWrites).toHaveLength(0);
+      expect(original.totalsWrites).toHaveLength(1);
+      expect(
+        (original.totalsWrites[0] as { operationMap: unknown }).operationMap
+      ).toEqual({ price: ['Sum'] });
+      expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+      // The fallback is a host-forwarding detail, not user totals state.
+      expect(augmented.builderConfig.totals).toBeNull();
+      expect(setNextModel).not.toHaveBeenCalled();
+    });
   });
 });
