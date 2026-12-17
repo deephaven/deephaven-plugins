@@ -602,6 +602,41 @@ class UITableTestCase(BaseTestCase):
         self.expect_render(t, {"alwaysFetchColumns": ["X"]})
         self.assertIs(t.render()["onSelectionChange"].callback, on_change)
 
+    def test_with_keys(self):
+        import deephaven.ui as ui
+
+        props = ui.table(self.source, with_keys="X").render()
+
+        self.assertEqual(props["keyColumns"], ["X"])
+        self.assertEqual(props["uniqueKeys"], False)
+        self.assertIs(props["table"], self.source)
+        self.assertNotIn("withKeys", props)
+        self.assertNotIn("withUniqueKeys", props)
+
+        props = ui.table(self.source).render()
+        self.assertNotIn("keyColumns", props)
+        self.assertNotIn("uniqueKeys", props)
+
+    def test_with_unique_keys(self):
+        import deephaven.ui as ui
+
+        props = ui.table(self.source, with_unique_keys=["X", "Y"]).render()
+
+        self.assertEqual(props["keyColumns"], ["X", "Y"])
+        self.assertEqual(props["uniqueKeys"], True)
+
+    def test_with_keys_invalid(self):
+        import deephaven.ui as ui
+
+        with self.assertRaises(ValueError):
+            ui.table(self.source, with_keys=["X"], with_unique_keys=["X"])
+        with self.assertRaises(ValueError):
+            ui.table(self.source, with_keys=[])
+        with self.assertRaises(ValueError):
+            ui.table(self.source, with_unique_keys=["Missing"])
+        with self.assertRaises(ValueError):
+            ui.table(self.source.rollup(aggs=[], by=["X"]), with_keys=["X"])
+
     def test_press_callbacks_convert_long_and_instant_values(self):
         import deephaven.ui as ui
 

@@ -207,6 +207,62 @@ def t_selection_component():
 
 t_selection = t_selection_component()
 
+# Small enough that every row is in the viewport. Sym repeats every 4 rows, so
+# keying on Sym selects rows 3, 7 and 11 together.
+_keyed_selection_source = empty_table(12).update(["Idx = i", "Sym = `S` + (i % 4)"])
+
+
+@ui.component
+def t_keyed_selection_component(table: Table, **key_props: Any):
+    selection, set_selection = ui.use_state([])
+    selection_str = ", ".join(str(row["Idx"]["value"]) for row in selection)
+    return ui.flex(
+        ui.text(f"Selection: {selection_str or 'None'}"),
+        ui.table(
+            table,
+            on_selection_change=set_selection,
+            always_fetch_columns=["Idx"],
+            **key_props,
+        ),
+        direction="column",
+    )
+
+
+t_selection_server_keys = t_keyed_selection_component(
+    _keyed_selection_source.with_keys("Sym")
+)
+t_selection_ui_keys = t_keyed_selection_component(
+    _keyed_selection_source, with_keys="Sym"
+)
+t_selection_ui_unique_keys = t_keyed_selection_component(
+    _keyed_selection_source, with_unique_keys="Idx"
+)
+# ui.table keys replace the keys set on the table
+t_selection_ui_keys_override = t_keyed_selection_component(
+    _keyed_selection_source.with_keys("Sym"), with_unique_keys="Idx"
+)
+
+
+@ui.component
+def t_selection_key_toggle_component():
+    is_keyed, set_is_keyed = ui.use_state(False)
+    selection, set_selection = ui.use_state([])
+    selection_str = ", ".join(str(row["Idx"]["value"]) for row in selection)
+    return ui.flex(
+        ui.switch("Keyed", is_selected=is_keyed, on_change=set_is_keyed),
+        ui.text(f"Selection: {selection_str or 'None'}"),
+        ui.table(
+            _keyed_selection_source,
+            on_selection_change=set_selection,
+            always_fetch_columns=["Idx"],
+            with_keys="Sym" if is_keyed else None,
+        ),
+        direction="column",
+    )
+
+
+t_selection_key_toggle = t_selection_key_toggle_component()
+
 
 # Narrow columns only: a truncated cell renders an overflow button that swallows
 # the mouse-down, so clicks in a wide column never reach selection handling.
@@ -214,7 +270,7 @@ _context_menu_source = empty_table(100).update(["Idx = i", "Sym = `S` + (i % 10)
 
 
 @ui.component
-def t_context_menu_selection_component(table: Table):
+def t_context_menu_selection_component(table: Table, **key_props: Any):
     selection_table, set_selection_table = ui.use_state(lambda: table.head(0))
 
     return ui.flex(
@@ -225,6 +281,7 @@ def t_context_menu_selection_component(table: Table):
                 "title": "Set selection",
                 "action": lambda d: set_selection_table(d["selected_rows"]),
             },
+            **key_props,
         ),
         direction="column",
     )
@@ -236,6 +293,9 @@ t_context_menu_selection = t_context_menu_selection_component(_context_menu_sour
 # rather than by row position.
 t_context_menu_keyed_selection = t_context_menu_selection_component(
     _context_menu_source.with_keys("Idx")
+)
+t_context_menu_ui_keyed_selection = t_context_menu_selection_component(
+    _context_menu_source, with_keys="Idx"
 )
 
 # Odd values above 2^53, such as Big in row 1, cannot be represented exactly as

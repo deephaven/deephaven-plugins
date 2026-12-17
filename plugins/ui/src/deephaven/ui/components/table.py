@@ -664,12 +664,64 @@ def _normalize_table_sorts(
     return normalized
 
 
+def _normalize_key_columns(
+    tbl: TableLike | UriElement,
+    with_keys: ColumnName | list[ColumnName] | None,
+    with_unique_keys: ColumnName | list[ColumnName] | None,
+) -> list[ColumnName] | None:
+    """Validate the ``with_keys`` / ``with_unique_keys`` arguments of ``ui.table``.
+
+    Args:
+        tbl: The table passed to ``ui.table``.
+        with_keys: The key columns, or None.
+        with_unique_keys: The unique key columns, or None.
+
+    Returns:
+        The key columns as a list, or None if neither argument is given.
+
+    Raises:
+        ValueError: If both arguments are given, no columns are given, the table is a
+            rollup or tree table, or a column is not in the table.
+    """
+    if with_keys is None and with_unique_keys is None:
+        return None
+    if with_keys is not None and with_unique_keys is not None:
+        raise ValueError(
+            "ui.table accepts only one of with_keys or with_unique_keys, not both."
+        )
+    arg_name = "with_keys" if with_keys is not None else "with_unique_keys"
+    if isinstance(tbl, (RollupTable, TreeTable)):
+        raise ValueError(
+            f"ui.table {arg_name} is not supported for rollup or tree tables."
+        )
+    cols = cast(
+        Union[ColumnName, list[ColumnName]],
+        with_keys if with_keys is not None else with_unique_keys,
+    )
+    key_columns = [cols] if isinstance(cols, str) else list(cols)
+    if len(key_columns) == 0:
+        raise ValueError(f"ui.table {arg_name} requires at least one column.")
+    if isinstance(tbl, Table):
+        names = {col.name for col in tbl.columns}
+        missing = [col for col in key_columns if col not in names]
+        if missing:
+            raise ValueError(
+                f"ui.table {arg_name} columns not found in table: {', '.join(missing)}"
+            )
+    return key_columns
+
+
 class table(Element):
     """
     Customization to how a table is displayed, how it behaves, and listen to UI events.
 
     Args:
         table: The table to wrap. May be a UriElement or URI string.
+        with_keys: Key columns that identify rows to enable key-based selection.
+            Overrides any key columns already set on the table, which is unchanged.
+            Not supported for rollup or tree tables.
+        with_unique_keys: Like `with_keys`, but also declares that each key identifies at
+            most one row. Cannot be combined with `with_keys`.
         format_: A formatting rule or list of formatting rules for the table.
         on_row_press: The callback function to run when a row is clicked.
             The callback is invoked with the visible row data provided in a dictionary where the
@@ -795,6 +847,8 @@ class table(Element):
         self,
         table: TableLike | UriElement | str,
         *,
+        with_keys: ColumnName | list[ColumnName] | None = None,
+        with_unique_keys: ColumnName | list[ColumnName] | None = None,
         format_: TableFormat | list[TableFormat] | None = None,
         on_row_press: RowPressCallback | None = None,
         on_row_double_press: RowPressCallback | None = None,
@@ -886,6 +940,15 @@ class table(Element):
             props["sorts"] = _normalize_table_sorts(sorts)
 
         props["table"] = resolve(table) if isinstance(table, str) else table
+        # The client applies the keys to its model; the server-side table is unchanged.
+        del props["with_keys"]
+        del props["with_unique_keys"]
+        key_columns = _normalize_key_columns(
+            props["table"], with_keys, with_unique_keys
+        )
+        if key_columns is not None:
+            props["key_columns"] = key_columns
+            props["unique_keys"] = with_unique_keys is not None
         props["on_cell_press"] = _wrap_callback(on_cell_press, _convert_cell_data)
         props["on_cell_double_press"] = _wrap_callback(
             on_cell_double_press, _convert_cell_data

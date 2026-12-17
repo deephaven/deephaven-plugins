@@ -23,6 +23,21 @@ t = ui.table(_t)
 
 The first argument to `ui.table` is the table data source. This can be any Deephaven table, a URI to a table, or a string which will be resolved as a URI. See the [URI Element](uri.md) documentation for more information on how to use URIs with UI elements.
 
+## Key columns
+
+Use `with_keys` to mark one or more columns as the key that identifies each row. A selection on a keyed table follows rows by key value rather than by position, so it stays on the same rows when a ticking table adds, removes, or shifts rows. Only the UI table is keyed; the table you pass in is unchanged.
+
+Use `with_unique_keys` instead when each key identifies at most one row. Key columns are not supported for rollup or tree tables.
+
+```python order=t,_latest
+from deephaven import ui, time_table
+
+_latest = time_table("PT1s").update("Sym = `S` + (ii % 5)").last_by("Sym")
+t = ui.table(_latest, with_unique_keys="Sym")
+```
+
+If the table already has key columns, such as from [`with_keys`](https://deephaven.io/core/pydoc/code/deephaven.table.html#deephaven.table.Table.with_keys), `ui.table` uses them unless you pass `with_keys` or `with_unique_keys`.
+
 ## Formatting
 
 You can format the table using the `format_` prop. This prop takes a `ui.TableFormat` object or list of `ui.TableFormat` objects. `ui.TableFormat` is a dataclass that encapsulates the formatting options for a table. The full list of formatting options can be found in the [API Reference](#tableformat).
@@ -685,7 +700,7 @@ Because `selected_rows` is a regular table, you can also read its values directl
 from deephaven import ui
 import deephaven.plot.express as dx
 
-_latest = dx.data.stocks().last_by("Sym").with_keys("Sym")
+_latest = dx.data.stocks().last_by("Sym").with_unique_keys("Sym")
 
 
 @ui.component
@@ -718,7 +733,7 @@ A few limits apply:
 
 - Selections larger than 10,000 rows raise a `ValueError`. Narrow the selection before acting on it.
 - Rollup and tree tables are not supported, because their rows are aggregates rather than source rows.
-- Rows are matched by position, which is only reliable while rows are not shifting. For a ticking table, create it with `with_keys` so the selection is matched by key value instead and stays correct as rows move.
+- Rows are matched by position, which is only reliable while rows are not shifting. For a ticking table, use [key columns](#key-columns) so the selection is matched by key value instead and stays correct as rows move.
 
 ### Sub-menus
 

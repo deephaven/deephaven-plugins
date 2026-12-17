@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import { TestUtils } from '@deephaven/test-utils';
+import { type GridModel, GridRange, RangedSelection } from '@deephaven/grid';
 import type {
   ChartBuilderSettings,
   IrisGridProps,
@@ -13,6 +14,7 @@ import {
   type ResolvableContextAction,
 } from '@deephaven/components';
 import { UITable } from './UITable';
+import { makeUiTableModel } from './UITableModel';
 import { stringifyWithReferences } from '../../widget/ReferenceUtils';
 
 const mockEmit = jest.fn();
@@ -29,6 +31,7 @@ const mockModel = {
   table: mockTable,
   close: jest.fn(),
   setColorMap: jest.fn(),
+  setSelectionKeys: jest.fn(),
   setQuickFiltersReadOnly: jest.fn(),
   setSortsReadOnly: jest.fn(),
   getColumnIndexByName: jest.fn(),
@@ -56,16 +59,20 @@ jest.mock('./UITableModel', () => ({
   makeUiTableModel: jest.fn(() => Promise.resolve(mockModel)),
 }));
 
+// Stable across renders like the real hook, so the model is not rebuilt each render
+const mockExportedObject = {
+  widget: {},
+  api: {},
+  isLoading: false,
+  error: null,
+};
+
 jest.mock('../hooks', () => ({
-  useExportedObject: () => ({
-    widget: {},
-    api: {},
-    isLoading: false,
-    error: null,
-  }),
+  useExportedObject: () => mockExportedObject,
 }));
 
 const mockPluginAction = { title: 'Plugin action', action: jest.fn() };
+const mockUseTablePlugin = jest.fn();
 
 jest.mock('@deephaven/dashboard-core-plugins', () => ({
   InputFilterEvent: { CLEAR_ALL_FILTERS: 'CLEAR_ALL_FILTERS' },
@@ -78,7 +85,8 @@ jest.mock('@deephaven/dashboard-core-plugins', () => ({
     onColumnSelected: jest.fn(),
     onDataSelected: jest.fn(),
   }),
-  useTablePlugin: () => ({
+  useTablePlugin: (props: unknown) => ({
+    ...mockUseTablePlugin(props),
     Plugin: null,
     customFilters: [],
     alwaysFetchColumns: [],
@@ -110,16 +118,28 @@ let capturedOnContextMenu:
   | ((data: unknown) => ResolvableContextAction[])
   | undefined;
 
+// Set to expose an IrisGrid instance through the ref; null leaves the ref unset
+let mockIrisGridInstance: unknown = null;
+
 jest.mock('@deephaven/iris-grid', () => {
   const actual = jest.requireActual('@deephaven/iris-grid');
+  const { forwardRef, useImperativeHandle } = jest.requireActual('react');
   return {
     ...actual,
-    IrisGrid: jest.fn(props => {
-      capturedIrisGridProps = props;
-      capturedOnCreateChart = props.onCreateChart;
-      capturedOnContextMenu = props.onContextMenu;
-      return <div data-testid="iris-grid" />;
-    }),
+    IrisGrid: forwardRef(
+      (
+        props: IrisGridProps & {
+          onContextMenu?: typeof capturedOnContextMenu;
+        },
+        ref: unknown
+      ) => {
+        capturedIrisGridProps = props;
+        capturedOnCreateChart = props.onCreateChart;
+        capturedOnContextMenu = props.onContextMenu;
+        useImperativeHandle(ref, () => mockIrisGridInstance, []);
+        return <div data-testid="iris-grid" />;
+      }
+    ),
     IrisGridUtils: Object.assign(
       jest.fn(() => ({
         hydrateSort: jest.fn(() => mockControlledSorts),
@@ -151,6 +171,7 @@ const mockExportedTable = {} as dh.WidgetExportedObject;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIrisGridInstance = null;
   mockPersistedState = undefined;
   (mockModel as { columns: dh.Column[] }).columns = [];
   capturedOnCreateChart = undefined;
@@ -512,5 +533,169 @@ describe('context menu table', () => {
     const actions = await renderAndGetActions();
 
     expect(actions[actions.length - 1]).toBe(mockPluginAction);
+  });
+});
+
+describe('UITable key columns', () => {
+  const baseProps = {
+    table: mockExportedTable,
+    showSearch: false,
+    showQuickFilters: false,
+    showGroupingColumn: false,
+    reverse: false,
+  };
+
+  const setSelectionKeys = jest.mocked(
+    (mockModel as unknown as { setSelectionKeys: jest.Mock }).setSelectionKeys
+  );
+
+  it('sets no selection keys when key columns are not set', async () => {
+    // eslint-disable-next-line react/jsx-props-no-spreading
+    await act(async () => render(<UITable {...baseProps} />));
+    await waitFor(() => expect(setSelectionKeys).toHaveBeenCalled());
+    expect(setSelectionKeys).toHaveBeenLastCalledWith(null);
+  });
+
+  it('sets the key columns on the model', async () => {
+    await act(async () =>
+      render(
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        <UITable {...baseProps} keyColumns={['A', 'B']} uniqueKeys />
+      )
+    );
+    await waitFor(() => expect(setSelectionKeys).toHaveBeenCalled());
+    expect(setSelectionKeys).toHaveBeenLastCalledWith({
+      columns: ['A', 'B'],
+      isUnique: true,
+    });
+  });
+
+  it('updates the key columns without rebuilding the model', async () => {
+    // Unchanged props keep their identity across server renders
+    const keyColumns = ['A'];
+    let rerender: ReturnType<typeof render>['rerender'] | undefined;
+    await act(async () => {
+      ({ rerender } = render(
+        // eslint-disable-next-line react/jsx-props-no-spreading
+        <UITable {...baseProps} keyColumns={keyColumns} />
+      ));
+    });
+    await waitFor(() => expect(makeUiTableModel).toHaveBeenCalledTimes(1));
+    const lastKeys = setSelectionKeys.mock.lastCall?.[0];
+
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      rerender?.(<UITable {...baseProps} keyColumns={keyColumns} />);
+    });
+    expect(setSelectionKeys.mock.lastCall?.[0]).toBe(lastKeys);
+
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      rerender?.(<UITable {...baseProps} keyColumns={['B']} />);
+    });
+    expect(setSelectionKeys).toHaveBeenLastCalledWith({
+      columns: ['B'],
+      isUnique: false,
+    });
+    expect(makeUiTableModel).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with an IrisGrid instance', () => {
+    const clearSelectedRanges = jest.fn();
+    const forceUpdate = jest.fn();
+
+    beforeEach(() => {
+      mockIrisGridInstance = {
+        grid: { clearSelectedRanges, forceUpdate: jest.fn() },
+        forceUpdate,
+        // Read by the real mouse handlers UITable creates
+        handleFormatSelection: jest.fn(),
+        state: {},
+      };
+    });
+
+    async function renderWithKeys(keyColumns?: string[]) {
+      let rerender: ReturnType<typeof render>['rerender'] | undefined;
+      await act(async () => {
+        ({ rerender } = render(
+          // eslint-disable-next-line react/jsx-props-no-spreading
+          <UITable {...baseProps} keyColumns={keyColumns} />
+        ));
+      });
+      await waitFor(() => expect(clearSelectedRanges).toHaveBeenCalled());
+      clearSelectedRanges.mockClear();
+      forceUpdate.mockClear();
+      return async (nextKeyColumns?: string[]) => {
+        await act(async () => {
+          // eslint-disable-next-line react/jsx-props-no-spreading
+          rerender?.(<UITable {...baseProps} keyColumns={nextKeyColumns} />);
+        });
+      };
+    }
+
+    it('keeps the selection when the keys are unchanged', async () => {
+      const keyColumns = ['A'];
+      const rerenderWithKeys = await renderWithKeys(keyColumns);
+      await rerenderWithKeys(keyColumns);
+      expect(clearSelectedRanges).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['changed', ['A'], ['B']],
+      ['added', undefined, ['A']],
+      ['removed', ['A'], undefined],
+    ])('clears the selection when keys are %s', async (_, before, after) => {
+      const rerenderWithKeys = await renderWithKeys(before);
+      await rerenderWithKeys(after);
+      expect(clearSelectedRanges).toHaveBeenCalledTimes(1);
+      // Re-renders IrisGrid so it switches between keyed and ranged selection
+      expect(forceUpdate).toHaveBeenCalled();
+    });
+  });
+
+  it('always fetches the key columns', async () => {
+    let rerender: ReturnType<typeof render>['rerender'] | undefined;
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      ({ rerender } = render(<UITable {...baseProps} keyColumns={['A']} />));
+    });
+    await waitFor(() =>
+      expect(capturedIrisGridProps?.alwaysFetchColumns).toEqual(['A'])
+    );
+
+    await act(async () => {
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      rerender?.(<UITable {...baseProps} keyColumns={['B']} />);
+    });
+    expect(capturedIrisGridProps?.alwaysFetchColumns).toEqual(['B']);
+  });
+});
+
+describe('UITable table plugin selection', () => {
+  it('passes the selection to table plugins without on_selection_change', async () => {
+    await act(async () =>
+      render(
+        <UITable
+          table={mockExportedTable}
+          showSearch={false}
+          showQuickFilters={false}
+          showGroupingColumn={false}
+          reverse={false}
+        />
+      )
+    );
+    await waitFor(() => expect(capturedIrisGridProps).toBeDefined());
+
+    const ranges = [new GridRange(null, 2, null, 2)];
+    const selection = new RangedSelection(ranges, () =>
+      TestUtils.createMockProxy<GridModel>({ columnCount: 1, rowCount: 5 })
+    );
+    act(() => capturedIrisGridProps?.onSelectionChange?.(selection));
+
+    await waitFor(() =>
+      expect(mockUseTablePlugin).toHaveBeenLastCalledWith(
+        expect.objectContaining({ selection, selectedRanges: ranges })
+      )
+    );
   });
 });

@@ -21,6 +21,7 @@ import {
   type DehydratedIrisGridState,
   type DehydratedGridState,
   isIrisGridTableModelTemplate,
+  KeyedSelection,
   type ReadonlyQuickFilterMap,
 } from '@deephaven/iris-grid';
 import {
@@ -51,14 +52,15 @@ import Log from '@deephaven/log';
 import { getSettings, type RootState } from '@deephaven/redux';
 import {
   type GridMouseHandler,
-  type GridRange,
   type GridState,
   type KeyHandler,
+  type Selection,
 } from '@deephaven/grid';
 import { EMPTY_ARRAY, ensureArray } from '@deephaven/utils';
 import { useDebouncedCallback } from '@deephaven/react-hooks';
 import {
   type FormattingRule,
+  asRangedSelection,
   getAggregationOperation,
   getSelectionDataMap,
   getUITableQuickFilters,
@@ -232,6 +234,8 @@ export function UITable({
   hiddenColumns,
   columnGroups,
   columnDisplayNames = EMPTY_OBJECT,
+  keyColumns,
+  uniqueKeys = false,
   density,
   contextMenu = EMPTY_ARRAY as unknown as ResolvableUIContextItem[],
   contextHeaderMenu,
@@ -364,6 +368,12 @@ export function UITable({
     return newColorMap;
   }, [theme, format]);
 
+  const selectionKeys = useMemo(
+    () =>
+      keyColumns == null ? null : { columns: keyColumns, isUnique: uniqueKeys },
+    [keyColumns, uniqueKeys]
+  );
+
   const model = useUITableModel({
     dh,
     table,
@@ -375,7 +385,19 @@ export function UITable({
 
   if (model) {
     model.setColorMap(colorMap);
+    // Set during render so IrisGrid sees the keys on its first render
+    model.setSelectionKeys(selectionKeys);
   }
+
+  useEffect(
+    function clearSelectionOnKeysChange() {
+      // A selection made with the previous keys no longer applies. IrisGrid
+      // re-renders to switch between keyed and ranged selection.
+      irisGrid?.grid?.clearSelectedRanges();
+      irisGrid?.forceUpdate();
+    },
+    [irisGrid, selectionKeys]
+  );
 
   useEffect(() => {
     if (model == null) {
@@ -398,7 +420,13 @@ export function UITable({
   const irisGridRef = useRef<IrisGridType | null>(irisGrid);
   irisGridRef.current = irisGrid;
 
-  const [selection, setSelection] = useState<readonly GridRange[]>([]);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  // `selectedRanges` is deprecated in favor of `selection`. Keep passing it for
+  // table plugins that still use it; only a RangedSelection has row ranges.
+  const selectedRanges = useMemo(
+    () => asRangedSelection(selection)?.toRanges() ?? EMPTY_ARRAY,
+    [selection]
+  );
 
   const {
     Plugin,
@@ -409,7 +437,8 @@ export function UITable({
     model,
     irisGridRef,
     irisGridUtils: utils ?? undefined,
-    selectedRanges: selection,
+    selectedRanges,
+    selection,
   });
 
   const [dehydratedState, setDehydratedState] = usePersistentState<
@@ -574,6 +603,9 @@ export function UITable({
         ...formatColumnSources,
         ...linkerAlwaysFetchColumns,
         ...pluginFetchColumns,
+        // IrisGrid fetches key columns itself, but caches them per model. The
+        // model is kept when the keys change, so pass them in to refresh it.
+        ...(selectionKeys?.columns ?? []),
       ]),
     ],
     [
@@ -581,6 +613,7 @@ export function UITable({
       formatColumnSources,
       linkerAlwaysFetchColumns,
       pluginFetchColumns,
+      selectionKeys,
     ]
   );
 
@@ -740,20 +773,29 @@ export function UITable({
   ]);
 
   const handleSelectionChanged = useCallback(
-    async (ranges: readonly GridRange[]) => {
+    (gridSelection: Selection) => {
+      // Table plugins get every selection, even without on_selection_change
+      setSelection(gridSelection);
+
       if (model == null || irisGrid == null || onSelectionChange == null) {
         return;
       }
 
-      const selected = getSelectionDataMap(
-        ranges,
-        model,
-        irisGrid,
-        alwaysFetchColumnsPropArray
+      // For a keyed selection, the ranges may be pending. This handler is called again when they resolve.
+      if (
+        gridSelection instanceof KeyedSelection &&
+        gridSelection.pendingRanges.length > 0
+      ) {
+        return;
+      }
+      onSelectionChange(
+        getSelectionDataMap(
+          gridSelection,
+          model,
+          irisGrid,
+          alwaysFetchColumnsPropArray
+        )
       );
-
-      setSelection(ranges);
-      onSelectionChange(selected);
     },
     [irisGrid, model, onSelectionChange, alwaysFetchColumnsPropArray]
   );
@@ -852,7 +894,7 @@ export function UITable({
           model={model}
           onCreateChart={handleCreateChart}
           onStateChange={onStateChange}
-          onSelectionChanged={debouncedHandleSelectionChanged}
+          onSelectionChange={debouncedHandleSelectionChanged}
           columnSelectionValidator={columnSelectionValidator}
           isSelectingColumn={isSelectingColumn}
           onColumnSelected={onColumnSelected}
