@@ -101,33 +101,92 @@ class JsBaseTableProxy<T extends ProxyableTable, R> {
       areSavedLayoutsAllowed: false,
     };
 
-    // eslint-disable-next-line no-constructor-return
-    return new Proxy(this, {
-      // We want to use any properties on the proxy model if defined
-      // If not, then proxy to the underlying model
-      get(target, prop, receiver) {
-        // Walk the prototype chain so getters defined on subclasses or this
-        // base class are found.
+    // The prototype chain is fixed, so how a prop resolves against it can be
+    // cached. The get trap runs for every table access while rendering each
+    // cell, so avoiding repeated prototype walks and binds is significant.
+    // Class members run against the target, so their internal `this` accesses
+    // skip this trap; use `this.table` to reach the underlying table.
+    const PROTO_GETTER = 1;
+    const PROTO_METHOD = 2;
+    const PROTO_NONE = 3;
+    const protoLookupCache = new Map<
+      PropertyKey,
+      { lookup: number; bound?: unknown }
+    >();
+    const getProtoLookup = (
+      target: JsBaseTableProxy<T, R>,
+      prop: PropertyKey
+    ): { lookup: number; bound?: unknown } => {
+      let cached = protoLookupCache.get(prop);
+      if (cached === undefined) {
+        cached = { lookup: PROTO_NONE };
         let proto = Object.getPrototypeOf(target);
         while (proto != null && proto !== Object.prototype) {
           const descriptor = Object.getOwnPropertyDescriptor(proto, prop);
           if (descriptor?.get != null) {
-            return Reflect.get(target, prop, receiver);
+            cached = { lookup: PROTO_GETTER };
+            break;
           }
           if (descriptor != null && typeof descriptor.value === 'function') {
-            return descriptor.value.bind(target);
+            cached = {
+              lookup: PROTO_METHOD,
+              bound: descriptor.value.bind(target),
+            };
+            break;
           }
           proto = Object.getPrototypeOf(proto);
+        }
+        protoLookupCache.set(prop, cached);
+      }
+      return cached;
+    };
+
+    // Table methods are bound to the real table. The JS API tracks some
+    // objects by identity, so `this` must not be the proxy.
+    const boundTableMethods = new Map<
+      PropertyKey,
+      { fn: (...args: unknown[]) => unknown; bound: unknown }
+    >();
+    const getBoundTableMethod = (
+      innerTable: T,
+      prop: PropertyKey,
+      fn: (...args: unknown[]) => unknown
+    ): unknown => {
+      const cached = boundTableMethods.get(prop);
+      if (cached?.fn === fn) {
+        return cached.bound;
+      }
+      const bound = fn.bind(innerTable);
+      boundTableMethods.set(prop, { fn, bound });
+      return bound;
+    };
+
+    // eslint-disable-next-line no-constructor-return
+    return new Proxy(this, {
+      // We want to use any properties on the proxy model if defined
+      // If not, then proxy to the underlying model
+      get(target, prop) {
+        const { lookup, bound } = getProtoLookup(target, prop);
+        if (lookup === PROTO_GETTER) {
+          return Reflect.get(target, prop, target);
+        }
+        if (lookup === PROTO_METHOD) {
+          return bound;
         }
 
         // Does this instance implement the property
         if (Object.prototype.hasOwnProperty.call(target, prop)) {
-          return Reflect.get(target, prop, receiver);
+          return Reflect.get(target, prop, target);
         }
 
-        const value = Reflect.get(target.table, prop, receiver);
+        const { table: innerTable } = target;
+        const value: unknown = Reflect.get(innerTable, prop, innerTable);
         if (typeof value === 'function') {
-          return value.bind(target.table);
+          return getBoundTableMethod(
+            innerTable,
+            prop,
+            value as (...args: unknown[]) => unknown
+          );
         }
         return value;
       },

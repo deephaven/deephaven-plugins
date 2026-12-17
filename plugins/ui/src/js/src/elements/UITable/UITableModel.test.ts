@@ -211,6 +211,38 @@ describe('Formatting', () => {
   });
 });
 
+describe('Inner model methods', () => {
+  class InnerModel {
+    table = {};
+
+    columns = [{ name: 'column0', type: 'double' }];
+
+    // eslint-disable-next-line class-methods-use-this
+    getColumnIndexByName(): undefined {
+      return undefined;
+    }
+
+    // eslint-disable-next-line class-methods-use-this
+    formatForCell(column: number, row: number): dh.Format | undefined {
+      return undefined;
+    }
+
+    textForCell(column: number, row: number): string {
+      return this.formatForCell(column, row)?.formatString ?? '';
+    }
+  }
+
+  test('run with this model so its overrides apply', () => {
+    const model = new UITableModel({
+      dh: MOCK_DH,
+      model: new InnerModel() as unknown as IrisGridTableModel,
+      format: [{ value: '0.00' }],
+      displayNameMap: {},
+    });
+    expect(model.textForCell(0, 0)).toBe('0.00');
+  });
+});
+
 describe('Read only', () => {
   function makeModel(): UITableModel {
     return new UITableModel({
