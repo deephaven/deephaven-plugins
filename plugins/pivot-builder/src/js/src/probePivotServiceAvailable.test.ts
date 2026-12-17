@@ -1,4 +1,4 @@
-import { probePivotServiceAvailable } from './pivotBuilderModel';
+import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 
 const table = {} as never;
 

@@ -25,11 +25,11 @@ import {
   isPivotBuilderIrisGridModel,
   PIVOT_BUILDER_ERROR,
   PIVOT_BUILDER_STALE_COLUMNS,
-  probePivotServiceAvailable,
   type PivotBuilderConfig,
   type PivotBuilderErrorDetail,
   type PivotBuilderStaleColumnsDetail,
 } from './pivotBuilderModel';
+import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 import { makeCreatePivotTransform } from './makeCreatePivotTransform';
 import { makePivotModelTransform } from './makePivotModelTransform';
 import {
@@ -107,15 +107,15 @@ export interface PivotBuilderMiddlewareCore {
  * compose the unified Create Pivot Table Options page on top of any upstream
  * transform, gate the pivot IrisGrid overrides on whether the proxy is
  * currently in pivot mode, and surface recoverable pivot build failures as a
- * toast. Only the differences (panel persistence + PSP-status context wrap;
- * widget has neither) stay in the individual middleware components.
+ * toast. Only the differences (panel persistence + PivotService-status context
+ * wrap; widget has neither) stay in the individual middleware components.
  *
  * The model transform is installed on every worker, not just CorePlus: rollup
  * and aggregate (totals) are generic iris-grid features that operate on the
  * source table and work on Legacy workers too. Only the pivot path requires
- * CorePlus and is gated separately (CorePlus availability disables the Pivot
- * card on Core/Legacy, and `augmentPivotBuilderModel`'s `applyPivotConfig`
- * guards the build).
+ * CorePlus and is gated separately (the PivotService probe disables the Pivot
+ * card where a pivot can't be built, and `augmentPivotBuilderModel`'s
+ * `applyPivotConfig` guards the build).
  */
 export function usePivotBuilderMiddlewareCore({
   transformTableOptions,
@@ -275,15 +275,11 @@ export function usePivotBuilderMiddlewareCore({
     }
     let cancelled = false;
     setPivotServiceStatus('loading');
-    probePivotServiceAvailable(dh, model.sourceTable)
-      .then(available => {
-        if (!cancelled) {
-          setPivotServiceStatus(available ? 'ready' : 'unavailable');
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setPivotServiceStatus('unavailable');
-      });
+    probePivotServiceAvailable(dh, model.sourceTable).then(available => {
+      if (!cancelled) {
+        setPivotServiceStatus(available ? 'ready' : 'unavailable');
+      }
+    });
     return () => {
       cancelled = true;
     };

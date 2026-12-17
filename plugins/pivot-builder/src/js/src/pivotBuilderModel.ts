@@ -16,6 +16,7 @@ import {
   resolveEffectiveBuilderConfig,
   type EffectiveBuilderConfig,
 } from './resolveEffectiveBuilderConfig';
+import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 
 const log = Log.module('@deephaven/js-plugin-pivot-builder/pivotBuilderModel');
 
@@ -663,10 +664,11 @@ export interface PivotBuilderProxyModel extends IrisGridModel {
    * it; the reload transform awaits it so the host hydrates sort/filter
    * against the derived model rather than the still-flat source.
    *
-   * `options.pivotAvailable` tells the model whether the worker's PivotService
-   * probe reported `ready` (the model can't probe PSP synchronously). It is
-   * consulted only when `config.ui` is present (the modern re-derivation path)
-   * and remembered across the internal revert calls that omit it.
+   * `options.pivotAvailable` tells the model whether the PivotService probe
+   * reported the worker can build pivots (callers hold the probe result; the
+   * model only probes itself on a schema-change re-apply). It is consulted only
+   * when `config.ui` is present (the modern re-derivation path) and remembered
+   * across the internal revert calls that omit it.
    */
   applyPivotBuilderConfig: (
     config: PivotBuilderConfig,
@@ -687,28 +689,6 @@ export function isPivotBuilderIrisGridModel(
     model !== null &&
     (model as { [PIVOT_BUILDER_TAG]?: true })[PIVOT_BUILDER_TAG] === true
   );
-}
-
-/**
- * Probe whether the CorePlus PivotService can build pivots on this worker. The
- * modern API creates a service from any server object (here the source table);
- * older CorePlus servers reject that call. Used to gate the Pivot card so it is
- * only offered where a pivot can actually be built. Resolves `false` (never
- * rejects) so callers can gate UI directly; non-CorePlus is always `false`.
- */
-export async function probePivotServiceAvailable(
-  dh: typeof DhType | typeof CorePlusDhType,
-  table: DhType.Table
-): Promise<boolean> {
-  if (!isCorePlusDh(dh)) {
-    return false;
-  }
-  try {
-    await dh.coreplus.pivot.PivotService.getInstance(table);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 class SupersededError extends Error {
@@ -750,8 +730,8 @@ export function augmentPivotBuilderModel(
   // included) since they operate on the source table. Only the actual pivot
   // path needs CorePlus, so that check is deferred into `applyPivotConfig`'s
   // pivot branch (the single place that builds `PivotService` /
-  // `IrisGridPivotModel`). The Pivot card is independently gated on CorePlus
-  // availability, so a pivot can't be requested on a worker without it.
+  // `IrisGridPivotModel`). The Pivot card is independently gated on the
+  // PivotService probe, so a pivot can't be requested on a worker without it.
 
   const proxy = model as IrisGridModel & {
     setNextModel: (promise: Promise<IrisGridModel>) => void;
@@ -797,9 +777,9 @@ export function augmentPivotBuilderModel(
     pivotColumns: [],
   };
 
-  // Last explicitly-passed PivotService availability. The model can't probe
-  // PSP synchronously, so callers (the sidebar, and the hydration transform
-  // after a successful probe) pass it in; internal revert calls
+  // Last explicitly-passed PivotService availability. Callers (the sidebar,
+  // and the hydration transform after its probe) pass it in; internal revert
+  // calls
   // (`recoverFromPivotFailure`) omit it and reuse this remembered value. Only
   // consulted on the modern `config.ui`-driven re-derivation path — a stale
   // `false` never matters on the legacy path (which ignores it). Defaults to
@@ -948,10 +928,10 @@ export function augmentPivotBuilderModel(
     const promise = (async (): Promise<IrisGridModel> => {
       log.info('Creating pivot with config:', config);
       // Pivot creation is the only CorePlus-gated path. The Pivot card is
-      // disabled unless CorePlus is available, so this should never run on a
-      // non-CorePlus (e.g. Legacy) worker — but guard anyway so a stray pivot
-      // request fails loudly instead of casting a non-CorePlus `dh` and
-      // dereferencing `coreplus` undefined.
+      // disabled unless the PivotService probe passes, so this should never
+      // run on a non-CorePlus (e.g. Legacy) worker — but guard anyway so a
+      // stray pivot request fails loudly instead of casting a non-CorePlus
+      // `dh` and dereferencing `coreplus` undefined.
       if (!isCorePlusDh(dh)) {
         throw new Error(
           'PivotService not available: CorePlus is required to create a pivot'

@@ -1,7 +1,7 @@
 # Pivot availability: feature-detecting the new `PivotService.getInstance` API
 
 Status: **implemented** — capability probe (option 1) is live via
-`probePivotServiceAvailable` in [pivotBuilderModel.ts](../src/pivotBuilderModel.ts),
+`probePivotServiceAvailable` in [probePivotServiceAvailable.ts](../src/probePivotServiceAvailable.ts),
 used by the card gate, hydration, and the schema-change re-apply.
 Owner context: pivot-builder plugin (`@deephaven/js-plugin-pivot-builder`)
 
@@ -76,7 +76,7 @@ Behavior differs exactly where it matters:
 Gate: Pivot is available iff
 `isCorePlusDh(dh) && getInstance(sourceTable) resolves`. This is
 `probePivotServiceAvailable(dh, table)` in
-[pivotBuilderModel.ts](../src/pivotBuilderModel.ts); it resolves `false` rather
+[probePivotServiceAvailable.ts](../src/probePivotServiceAvailable.ts); it resolves `false` rather
 than rejecting so callers can gate UI directly.
 
 The same probe is used at every point that decides whether a pivot may be built:
@@ -118,7 +118,7 @@ graceful revert, never a hard crash.
 
 ## Relevant code
 
-- Probe: [pivotBuilderModel.ts](../src/pivotBuilderModel.ts) (`probePivotServiceAvailable`)
+- Probe: [probePivotServiceAvailable.ts](../src/probePivotServiceAvailable.ts)
 - Card gate: [usePivotBuilderMiddlewareCore.tsx](../src/usePivotBuilderMiddlewareCore.tsx) (`pivotServiceStatus`)
 - Hydration gate: [makePivotModelTransform.ts](../src/makePivotModelTransform.ts)
 - Service acquisition + build: [pivotBuilderModel.ts](../src/pivotBuilderModel.ts) (`getPivotService`, `applyPivotConfig`)

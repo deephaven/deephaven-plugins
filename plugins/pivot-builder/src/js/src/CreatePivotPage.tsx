@@ -365,9 +365,9 @@ export function CreatePivotPage({
           },
         },
         // The model re-derives pivot/rollup/totals from `ui` against the live
-        // schema (same `resolveEffectiveBuilderConfig`); it can't probe PSP
-        // synchronously, so pass the sidebar's resolved availability so its
-        // derivation matches the one just computed above.
+        // schema (same `resolveEffectiveBuilderConfig`); pass the sidebar's
+        // resolved availability so its derivation matches the one just
+        // computed above.
         { pivotAvailable }
       )
       .catch(() => {

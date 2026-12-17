@@ -48,12 +48,13 @@ type ChainedPanelProps = WidgetPanelProps<DhType.Table> &
  * (mirrors how rollups work) without the pivot-builder mounting its own
  * `IrisGridPanel`.
  *
- * The CorePlus pivot service widget is fetched lazily on first `pivotConfig`
- * apply — that way the panel mounts identically on workers with and without
- * PSP. The proxy is installed on every worker (rollup and aggregate work on
- * Legacy too); only the CorePlus-only pivot path is gated — the PSP
- * availability probe disables the Pivot card, so the Create Pivot page renders
- * but pivots can't be requested where PSP is absent.
+ * The CorePlus pivot service is acquired lazily on first `pivotConfig` apply,
+ * from the source table — that way the panel mounts identically on workers
+ * with and without pivot support. The proxy is installed on every worker
+ * (rollup and aggregate work on Legacy too); only the CorePlus-only pivot
+ * path is gated — the PivotService probe disables the Pivot card, so the
+ * Create Pivot page renders but pivots can't be requested where the service
+ * can't be built.
  *
  * Built with `createPanelMiddleware`, which owns the `forwardRef` ceremony and
  * forwards the `ref` golden-layout injects on the registered panel to the next
@@ -61,7 +62,7 @@ type ChainedPanelProps = WidgetPanelProps<DhType.Table> &
  * golden-layout persists the panel's React state (sorts, filters, column moves,
  * etc.) into its `componentState`; the factory guarantees it can't be dropped,
  * so the view survives reload. The body hook only declares what to `inject` and
- * a `wrap` that exposes the PSP status via context.
+ * a `wrap` that exposes the PivotService status via context.
  */
 export const PivotBuilderPanelMiddleware = createPanelMiddleware<
   DhType.Table,
@@ -144,11 +145,11 @@ export const PivotBuilderPanelMiddleware = createPanelMiddleware<
 
     // `transformModel` is installed on every worker, so the host always gets a
     // pivot-builder proxy (rollup/aggregate work on Legacy; the Pivot card is
-    // gated by CorePlus availability). The factory owns the `forwardRef`
+    // gated by the PivotService probe). The factory owns the `forwardRef`
     // ceremony and forwards the ref golden-layout injects to the inner
     // `IrisGridPanel`, so panel state (sorts, filters, column moves, etc.)
     // persists; we only declare what to inject and a `wrap` that exposes the
-    // PSP status via context.
+    // PivotService status via context.
     return {
       inject: {
         transformModel,

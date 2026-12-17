@@ -7,10 +7,10 @@ import type { dh as DhType } from '@deephaven/jsapi-types';
 import type { dh as CorePlusDhType } from '@deephaven-enterprise/jsapi-coreplus-types';
 import {
   augmentPivotBuilderModel,
-  probePivotServiceAvailable,
   type PivotBuilderConfig,
   type PivotBuilderProxyModel,
 } from './pivotBuilderModel';
+import { probePivotServiceAvailable } from './probePivotServiceAvailable';
 
 const log = Log.module(
   '@deephaven/js-plugin-pivot-builder/makePivotModelTransform'
