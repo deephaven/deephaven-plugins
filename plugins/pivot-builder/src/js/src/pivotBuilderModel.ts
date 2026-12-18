@@ -857,8 +857,11 @@ export function augmentPivotBuilderModel(
     if (cachedPivotServicePromise != null) {
       return cachedPivotServicePromise;
     }
-    cachedPivotServicePromise =
-      corePlusDh.coreplus.pivot.PivotService.getInstance(table);
+    // Promise boundary: a runtime whose `getInstance` throws synchronously
+    // must read as unavailable, not fail the whole model build.
+    cachedPivotServicePromise = new Promise(resolve => {
+      resolve(corePlusDh.coreplus.pivot.PivotService.getInstance(table));
+    });
     return cachedPivotServicePromise;
   };
 

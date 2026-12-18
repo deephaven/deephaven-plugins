@@ -1803,4 +1803,25 @@ describe('pivotServiceAvailable', () => {
     );
     await expect(proxy.pivotServiceAvailable).resolves.toBe(false);
   });
+
+  it('is false when getInstance throws synchronously, and the model still builds', async () => {
+    const dh = makeCorePlusDh(
+      jest.fn(() => {
+        throw new Error('boom');
+      })
+    );
+    const { proxy } = makeProxy(columns, dh);
+    await expect(proxy.pivotServiceAvailable).resolves.toBe(false);
+
+    // Hydration must not reject either: the panel renders with rollup/totals.
+    const host = new FakeHostModel(new FakeOriginalModel(columns));
+    const transform = makePivotModelTransform(dh, () => ({
+      pivot: null,
+      rollup: null,
+      totals: null,
+    }));
+    await expect(
+      transform(host as unknown as IrisGridModel)
+    ).resolves.toBeDefined();
+  });
 });
