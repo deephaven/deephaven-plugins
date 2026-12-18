@@ -48,13 +48,13 @@ type ChainedPanelProps = WidgetPanelProps<DhType.Table> &
  * (mirrors how rollups work) without the pivot-builder mounting its own
  * `IrisGridPanel`.
  *
- * The CorePlus pivot service is acquired lazily on first `pivotConfig` apply,
- * from the source table — that way the panel mounts identically on workers
- * with and without pivot support. The proxy is installed on every worker
- * (rollup and aggregate work on Legacy too); only the CorePlus-only pivot
- * path is gated — `pivotServiceAvailable` disables the Pivot card, so the
- * Create Pivot page renders but pivots can't be requested where the service
- * can't be built.
+ * The CorePlus pivot service is acquired from the source table when the proxy
+ * is built, so pivot availability is known before the panel renders — the
+ * panel mounts identically on workers with and without pivot support. The
+ * proxy is installed on every worker (rollup and aggregate work on Legacy
+ * too); only the CorePlus-only pivot path is gated — `pivotServiceAvailable`
+ * disables the Pivot card, so the Create Pivot page renders but pivots can't
+ * be requested where the service can't be built.
  *
  * Built with `createPanelMiddleware`, which owns the `forwardRef` ceremony and
  * forwards the `ref` golden-layout injects on the registered panel to the next

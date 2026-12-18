@@ -847,7 +847,9 @@ export function augmentPivotBuilderModel(
   // source table) and creating the service through the server's pivot command
   // resolver — no dedicated PivotService widget required. It rejects where the
   // worker can't build pivots, so the one call doubles as the availability
-  // check; cache the promise so the first build reuses it.
+  // check and is made eagerly for every augmented model (pivot configured or
+  // not); the first build reuses the cached promise. The service is owned by
+  // the runtime (cached per connection), so nothing here closes it.
   let cachedPivotServicePromise: Promise<CorePlusDhType.coreplus.pivot.PivotService> | null =
     null;
 
