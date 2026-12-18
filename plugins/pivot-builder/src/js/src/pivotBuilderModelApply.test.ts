@@ -14,6 +14,13 @@ import {
 import { EMPTY_AGGREGATION_SETTINGS } from './seedPivotBuilderUiState';
 import { makePivotModelTransform } from './makePivotModelTransform';
 
+// A successful pivot build wraps the PivotTable in an `IrisGridPivotModel`;
+// the real one needs a live JS API object, so stand in a trivial model.
+jest.mock('@deephaven/js-plugin-pivot', () => ({
+  ...jest.requireActual('@deephaven/js-plugin-pivot'),
+  IrisGridPivotModel: class FakeIrisGridPivotModel {},
+}));
+
 const STRING = 'java.lang.String';
 const DOUBLE = 'double';
 const INT = 'int';
@@ -207,10 +214,24 @@ class FakeHostModel {
   }
 }
 
+/**
+ * A CorePlus `dh` whose PivotService resolves and whose pivot builds succeed
+ * (the fake `IrisGridPivotModel` above wraps the result). `getInstance` is a
+ * mock so tests can count calls.
+ */
+function makeCorePlusDh(
+  getInstance: jest.Mock = jest.fn(() =>
+    Promise.resolve({ createPivotTable: () => Promise.resolve({}) })
+  )
+): typeof DhType {
+  return {
+    coreplus: { pivot: { PivotService: { getInstance } } },
+  } as unknown as typeof DhType;
+}
+
 function makeProxy(
   columns: DhType.Column[],
-  getPspWidget: () => Promise<DhType.Widget> = () =>
-    Promise.reject(new Error('no psp'))
+  dh: typeof DhType = {} as never
 ): {
   proxy: PivotBuilderProxyModel;
   host: FakeHostModel;
@@ -218,15 +239,20 @@ function makeProxy(
 } {
   const original = new FakeOriginalModel(columns);
   const host = new FakeHostModel(original);
-  // The fake `dh` has no `coreplus` key, so `isCorePlusDh` always fails and a
-  // real pivot build never reaches this getter — routing is asserted via
-  // `proxy.pivotConfig` instead (set synchronously before that gate runs).
-  const proxy = augmentPivotBuilderModel(
-    {} as never,
-    host as unknown as IrisGridModel,
-    getPspWidget
-  );
+  // The default fake `dh` has no `coreplus` key, so `isCorePlusDh` fails and
+  // pivot availability is `false` synchronously; routing is asserted via
+  // `proxy.pivotConfig` (set synchronously before the build runs).
+  const proxy = augmentPivotBuilderModel(dh, host as unknown as IrisGridModel);
   return { proxy, host, original };
+}
+
+/** A proxy on a worker that can build pivots, with availability settled. */
+async function makePivotProxy(
+  columns: DhType.Column[]
+): Promise<ReturnType<typeof makeProxy>> {
+  const result = makeProxy(columns, makeCorePlusDh());
+  await result.proxy.pivotServiceAvailable;
+  return result;
 }
 
 const flushMicrotasks = async (): Promise<void> => {
@@ -437,7 +463,9 @@ describe('applyPivotBuilderConfig — rollup sanitization', () => {
 
 describe('applyPivotBuilderConfig — pivot key-loss salvage', () => {
   it('salvages a genuine user aggregation as a totals row when every pivot key is stale', async () => {
-    const { proxy, host, original } = makeProxy([col('price', DOUBLE)]);
+    const { proxy, host, original } = await makePivotProxy([
+      col('price', DOUBLE),
+    ]);
     // The Pivot columns card and Rollup rows card both reference now-stale
     // columns, and a genuine Count over the still-present `price` is configured.
     // Under ui-driven derivation, neither the pivot card nor the rollup card has
@@ -459,7 +487,7 @@ describe('applyPivotBuilderConfig — pivot key-loss salvage', () => {
       }),
     };
 
-    await proxy.applyPivotBuilderConfig(config, { pivotAvailable: true });
+    await proxy.applyPivotBuilderConfig(config);
 
     // The rendered pivot reverts to flat (no active pivot) — proves the
     // config was routed away from the real pivot build, not just that no RPC
@@ -528,7 +556,7 @@ describe('applyPivotBuilderConfig — pivot key-loss salvage', () => {
   });
 
   it('builds a normal pivot when at least one column key survives (partial column staleness, no fallback)', async () => {
-    const { proxy, original } = makeProxy([
+    const { proxy, original } = await makePivotProxy([
       col('region', STRING),
       col('category', STRING),
       col('price', DOUBLE),
@@ -542,18 +570,15 @@ describe('applyPivotBuilderConfig — pivot key-loss salvage', () => {
       columnKeys: ['category', 'goneCol'],
       aggregations: [{ operation: 'Sum', columns: ['price'] }],
     });
-    await proxy.applyPivotBuilderConfig(
-      {
-        pivot: raw,
-        rollup: null,
-        totals: null,
-        ui: makeUi(makeAggregationSettings('Sum', ['price']), {
-          rollupRows: ['region'],
-          pivotColumns: ['category', 'goneCol'],
-        }),
-      },
-      { pivotAvailable: true }
-    );
+    await proxy.applyPivotBuilderConfig({
+      pivot: raw,
+      rollup: null,
+      totals: null,
+      ui: makeUi(makeAggregationSettings('Sum', ['price']), {
+        rollupRows: ['region'],
+        pivotColumns: ['category', 'goneCol'],
+      }),
+    });
 
     // Routed to the pivot-build path: the pivot is the active rendered config (a
     // fallback would have left this null). The derived pivot is a fresh object
@@ -668,14 +693,15 @@ describe('applyPivotBuilderConfig — pivot column-loss rollup fallback', () => 
     });
   });
 
-  it('reconstructs a rollup with getModelRollupConfig defaults when ui is entirely absent (very old config)', async () => {
-    const { proxy, host } = makeProxy([
+  it('reconstructs a rollup carrying the pivot aggregations when ui is entirely absent (very old config)', async () => {
+    const { proxy, host } = await makePivotProxy([
       col('region', STRING),
       col('price', DOUBLE),
     ]);
-    // `config.ui` omitted entirely (predating the `ui` field). No aggregation
-    // salvage source, so the fallback rollup uses `getModelRollupConfig`'s own
-    // defaults: constituents on, non-aggregated passthrough on (First price).
+    // `config.ui` omitted entirely (predating the `ui` field). The pivot's
+    // own aggregations are the saved intent, so the fallback rollup folds
+    // them in; constituents/passthrough use `getModelRollupConfig`'s own
+    // defaults.
     const p = proxy.applyPivotBuilderConfig({
       pivot: makePivot({
         rowKeys: ['region'],
@@ -694,7 +720,7 @@ describe('applyPivotBuilderConfig — pivot column-loss rollup fallback', () => 
       groupingColumns: ['region'],
       includeConstituents: true,
       includeDescriptions: true,
-      aggregations: { First: ['price'] },
+      aggregations: { Sum: ['price'] },
     });
   });
 
@@ -824,9 +850,9 @@ describe('applyPivotBuilderConfig — ui-driven re-derivation', () => {
 
   it('re-derives a PIVOT from ui + live schema (pivotAvailable) instead of applying the stale persisted rollup', async () => {
     const { columns, config } = repro();
-    const { proxy, host } = makeProxy(columns);
+    const { proxy, host } = await makePivotProxy(columns);
 
-    await proxy.applyPivotBuilderConfig(config, { pivotAvailable: true });
+    await proxy.applyPivotBuilderConfig(config);
 
     // A pivot is applied (rowKeys from the live rollup card, columnKeys from the
     // live pivot card, aggregations straight off the aggs card — the RAW ui
@@ -850,7 +876,7 @@ describe('applyPivotBuilderConfig — ui-driven re-derivation', () => {
     // Same repro config, but PSP is unavailable: the pivot card is gated off, so
     // the derivation falls to a rollup keyed on the live rollup rows with the
     // live aggregation folded in.
-    const p = proxy.applyPivotBuilderConfig(config, { pivotAvailable: false });
+    const p = proxy.applyPivotBuilderConfig(config);
     host.settleSwap();
     await p;
 
@@ -900,7 +926,7 @@ describe('applyPivotBuilderConfig — ui-driven re-derivation', () => {
     // Consistency check: when nothing is stale the model's re-derivation
     // reproduces exactly the derived pivot the sidebar persisted.
     const columns = [col('A', STRING), col('C', INT), col('F', STRING)];
-    const { proxy } = makeProxy(columns);
+    const { proxy } = await makePivotProxy(columns);
     const derivedPivot = makePivot({
       rowKeys: ['A'],
       columnKeys: ['C'],
@@ -916,7 +942,7 @@ describe('applyPivotBuilderConfig — ui-driven re-derivation', () => {
       }),
     };
 
-    await proxy.applyPivotBuilderConfig(config, { pivotAvailable: true });
+    await proxy.applyPivotBuilderConfig(config);
 
     expect(proxy.pivotConfig).toEqual(derivedPivot);
     expect(proxy.builderConfig).toBe(config);
@@ -930,19 +956,16 @@ describe('applyPivotBuilderConfig — ui-driven re-derivation', () => {
     // `pivotConfig`/`isPivot` stay stuck on the old pivot while the grid
     // swaps to a rollup.
     const { columns, config } = repro();
-    const { proxy, host } = makeProxy(columns);
+    const { proxy, host } = await makePivotProxy(columns);
 
-    await proxy.applyPivotBuilderConfig(config, { pivotAvailable: true });
+    await proxy.applyPivotBuilderConfig(config);
     expect(proxy.pivotConfig).not.toBeNull();
 
     // Same cards, Pivot columns card toggled OFF → derivation picks rollup.
-    const p = proxy.applyPivotBuilderConfig(
-      {
-        ...config,
-        ui: { ...(config.ui as PivotBuilderUiState), pivotColumnsOn: false },
-      },
-      { pivotAvailable: true }
-    );
+    const p = proxy.applyPivotBuilderConfig({
+      ...config,
+      ui: { ...(config.ui as PivotBuilderUiState), pivotColumnsOn: false },
+    });
     host.settleSwap();
     await p;
 
@@ -1105,20 +1128,19 @@ describe('schema change re-apply', () => {
   });
 
   it('re-derives a ui rollup when its grouping column comes back', async () => {
-    const { proxy, host, original } = makeProxy([col('price', DOUBLE)]);
+    const { proxy, host, original } = await makePivotProxy([
+      col('price', DOUBLE),
+    ]);
     const configChanged = jest.fn();
     proxy.addEventListener(PIVOT_BUILDER_CONFIG_CHANGED, configChanged);
-    await proxy.applyPivotBuilderConfig(
-      {
-        pivot: null,
-        rollup: null,
-        totals: null,
-        ui: makeUi(makeAggregationSettings('Sum', ['price']), {
-          rollupRows: ['region'],
-        }),
-      },
-      { pivotAvailable: true }
-    );
+    await proxy.applyPivotBuilderConfig({
+      pivot: null,
+      rollup: null,
+      totals: null,
+      ui: makeUi(makeAggregationSettings('Sum', ['price']), {
+        rollupRows: ['region'],
+      }),
+    });
     expect(host.hostRollupWrites).toHaveLength(0);
 
     original.table.columns.push(col('region', STRING));
@@ -1131,7 +1153,7 @@ describe('schema change re-apply', () => {
     expect(configChanged).toHaveBeenCalledTimes(1);
   });
 
-  describe('pivot restored after hydration without a PivotService probe', () => {
+  describe('pivot column restored after hydration derived a rollup', () => {
     const hydratedConfig: PivotBuilderConfig = {
       pivot: null,
       rollup: null,
@@ -1142,35 +1164,31 @@ describe('schema change re-apply', () => {
       }),
     };
 
+    // `Foo` is missing at load, so the `ui` derives a rollup regardless of
+    // pivot availability.
     const hydrate = async (
-      getPspWidget: () => Promise<DhType.Widget>,
+      proxyPromise:
+        | ReturnType<typeof makeProxy>
+        | Promise<ReturnType<typeof makeProxy>>,
       config: PivotBuilderConfig = hydratedConfig
     ): Promise<ReturnType<typeof makeProxy>> => {
-      const result = makeProxy(
-        [col('region', STRING), col('price', DOUBLE)],
-        getPspWidget
-      );
-      // `makePivotModelTransform` skips the probe when `ui` doesn't pivot
-      // against the load-time schema and passes `pivotAvailable: false`.
-      const applied = result.proxy.applyPivotBuilderConfig(config, {
-        pivotAvailable: false,
-      });
+      const result = await proxyPromise;
+      const applied = result.proxy.applyPivotBuilderConfig(config);
       expect(result.proxy.pivotConfig).toBeNull();
       expect(result.host.hostRollupWrites).toHaveLength(1);
       result.host.settleSwap();
       await applied;
       return result;
     };
+    const columns = [col('region', STRING), col('price', DOUBLE)];
 
-    it('probes PivotService and builds the pivot when the column comes back', async () => {
-      const getPspWidget = jest.fn(() => Promise.resolve({} as DhType.Widget));
-      const { proxy, host, original } = await hydrate(getPspWidget);
+    it('builds the pivot when the column comes back on a worker that can pivot', async () => {
+      const { proxy, host, original } = await hydrate(makePivotProxy(columns));
 
       original.table.columns.push(col('Foo', STRING));
       columnsChanged(host);
       await flushMicrotasks();
 
-      expect(getPspWidget).toHaveBeenCalled();
       expect(proxy.pivotConfig).toEqual({
         rowKeys: ['region'],
         columnKeys: ['Foo'],
@@ -1178,9 +1196,8 @@ describe('schema change re-apply', () => {
       });
     });
 
-    it('still re-sanitizes the rollup when the probe fails', async () => {
-      const getPspWidget = jest.fn(() => Promise.reject(new Error('no psp')));
-      const { proxy, host, original } = await hydrate(getPspWidget, {
+    it('re-sanitizes the rollup instead when the worker cannot pivot', async () => {
+      const { proxy, host, original } = await hydrate(makeProxy(columns), {
         ...hydratedConfig,
         ui: makeUi(makeAggregationSettings('Sum', ['price', 'qty']), {
           rollupRows: ['region'],
@@ -1191,102 +1208,18 @@ describe('schema change re-apply', () => {
       original.table.columns.push(col('Foo', STRING), col('qty', DOUBLE));
       columnsChanged(host);
       await flushMicrotasks();
-      await flushMicrotasks();
 
-      expect(getPspWidget).toHaveBeenCalled();
       expect(proxy.pivotConfig).toBeNull();
       expect(host.hostRollupWrites).toHaveLength(2);
       expect(
         (host.hostRollupWrites[1] as { aggregations: Record<string, string[]> })
           .aggregations.Sum
       ).toEqual(['price', 'qty']);
-
-      host.settleSwap();
-      columnsChanged(host);
-      expect(getPspWidget).toHaveBeenCalledTimes(1);
-    });
-
-    it('ignores an older PivotService check that finishes after a newer one', async () => {
-      const probes: {
-        resolve: (widget: DhType.Widget) => void;
-        reject: (error: Error) => void;
-      }[] = [];
-      const getPspWidget = jest.fn(
-        () =>
-          new Promise<DhType.Widget>((resolve, reject) => {
-            probes.push({ resolve, reject });
-          })
-      );
-      const { proxy, host, original } = await hydrate(getPspWidget);
-      original.table.columns.push(col('Foo', STRING));
-      columnsChanged(host);
-      original.table.columns.push(col('Bar', DOUBLE));
-      columnsChanged(host);
-      expect(probes).toHaveLength(2);
-
-      probes[1].resolve({} as DhType.Widget);
-      await flushMicrotasks();
-      probes[0].reject(new Error('no psp'));
-      await flushMicrotasks();
-      await flushMicrotasks();
-
-      expect(proxy.pivotConfig).not.toBeNull();
-    });
-
-    it('does not rebuild when the model closes during the PivotService check', async () => {
-      let resolveProbe: (widget: DhType.Widget) => void = () => undefined;
-      const getPspWidget = jest.fn(
-        () =>
-          new Promise<DhType.Widget>(resolve => {
-            resolveProbe = resolve;
-          })
-      );
-      const { proxy, host, original } = await hydrate(getPspWidget);
-      const setNextModel = jest.spyOn(host, 'setNextModel');
-      original.table.columns.push(col('Foo', STRING));
-      columnsChanged(host);
-      expect(getPspWidget).toHaveBeenCalled();
-
-      proxy.close();
-      resolveProbe({} as DhType.Widget);
-      await flushMicrotasks();
-      await flushMicrotasks();
-
-      expect(host.closeCount).toBe(1);
-      expect(setNextModel).not.toHaveBeenCalled();
-      expect(proxy.pivotConfig).toBeNull();
-    });
-
-    it("keeps the user's newer config when the PivotService check finishes late", async () => {
-      let resolveProbe: (widget: DhType.Widget) => void = () => undefined;
-      const getPspWidget = jest.fn(
-        () =>
-          new Promise<DhType.Widget>(resolve => {
-            resolveProbe = resolve;
-          })
-      );
-      const { proxy, host, original } = await hydrate(getPspWidget);
-      original.table.columns.push(col('Foo', STRING));
-      columnsChanged(host);
-      expect(getPspWidget).toHaveBeenCalled();
-
-      const userConfig: PivotBuilderConfig = {
-        pivot: null,
-        rollup: null,
-        totals: null,
-      };
-      await proxy.applyPivotBuilderConfig(userConfig);
-      resolveProbe({} as DhType.Widget);
-      await flushMicrotasks();
-      await flushMicrotasks();
-
-      expect(proxy.pivotConfig).toBeNull();
-      expect(proxy.builderConfig).toBe(userConfig);
     });
   });
 
   it('rebuilds an unchanged legacy pivot when a stale key column comes back', async () => {
-    const { proxy, host, original } = makeProxy([
+    const { proxy, host, original } = await makePivotProxy([
       col('region', STRING),
       col('side', STRING),
       col('price', DOUBLE),
@@ -1321,7 +1254,7 @@ describe('schema change re-apply', () => {
   it.each(['price', '__proto__'])(
     'rebuilds a pivot when a column it uses (%s) changes type, but not for unrelated columns',
     async aggColumn => {
-      const { proxy, host, original } = makeProxy([
+      const { proxy, host, original } = await makePivotProxy([
         col('region', STRING),
         col('side', STRING),
         col(aggColumn, DOUBLE),
@@ -1480,11 +1413,7 @@ describe('hydration-visibility: staleColumnReport with NO listeners attached', (
       totals: null,
     };
 
-    const transform = makePivotModelTransform(
-      {} as never,
-      (() => Promise.reject(new Error('no psp'))) as never,
-      () => persisted
-    );
+    const transform = makePivotModelTransform({} as never, () => persisted);
 
     const augmented = (await transform(
       host as unknown as IrisGridModel
@@ -1525,15 +1454,7 @@ describe('hydration-visibility: staleColumnReport with NO listeners attached', (
       totals: null,
     };
 
-    const transform = makePivotModelTransform(
-      {} as never,
-      // `persisted.pivot != null`, so the transform probes the PSP widget
-      // up-front; it must resolve. The build itself never reaches
-      // `createPivotTable` — the fully-stale pivot short-circuits to the flat
-      // source before any service call — so a dummy widget is enough.
-      (() => Promise.resolve({} as never)) as never,
-      () => persisted
-    );
+    const transform = makePivotModelTransform({} as never, () => persisted);
 
     const augmented = (await transform(
       host as unknown as IrisGridModel
@@ -1575,20 +1496,33 @@ describe('hydration-visibility: staleColumnReport with NO listeners attached', (
   });
 });
 
-describe('makePivotModelTransform — ui-driven probe trigger', () => {
-  it('probes PSP and threads pivotAvailable when the persisted ui derives a pivot', async () => {
-    // Modern config: the persisted DERIVED value is a stale-derived rollup,
-    // but the ui derives a PIVOT against the current schema (live pivot column
-    // `C`). The transform must ask the derivation — not `persisted.pivot`
-    // (null here) — probe the PSP widget, and pass `pivotAvailable: true` so
-    // the model's own derivation picks the pivot.
+describe('makePivotModelTransform — CorePlus-gated pivot availability', () => {
+  // A CorePlus dh whose PivotService resolves and builds; the tests assert the
+  // routed intent via `pivotConfig`.
+  const corePlusDh = makeCorePlusDh();
+
+  // Hydration awaits `pivotServiceAvailable` before applying the persisted
+  // config, so the rollup write (and its simulated swap) lands a few
+  // microtasks after `transform()` is called. Bounded so a regression fails
+  // the assertion instead of spinning the microtask queue past Jest's timer.
+  const awaitHydrationWrite = async (host: FakeHostModel): Promise<void> => {
+    for (let i = 0; i < 10 && host.hostRollupWrites.length === 0; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await flushMicrotasks();
+    }
+  };
+
+  it('derives a PIVOT from ui + live schema on a CorePlus worker', async () => {
+    // Modern config: the persisted DERIVED value is a stale-derived rollup, but
+    // the ui derives a PIVOT against the current schema (live pivot column `C`).
+    // On a CorePlus worker pivot is available, so the model derives and routes
+    // the pivot; persisted raw intent is untouched.
     const original = new FakeOriginalModel([
       col('A', STRING),
       col('C', INT),
       col('F', STRING),
     ]);
     const host = new FakeHostModel(original);
-    const getPsp = jest.fn(() => Promise.resolve({} as never));
 
     const persisted: PivotBuilderConfig = {
       pivot: null,
@@ -1600,21 +1534,14 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
       }),
     };
 
-    const transform = makePivotModelTransform(
-      {} as never,
-      getPsp as never,
-      () => persisted
-    );
+    const transform = makePivotModelTransform(corePlusDh, () => persisted);
     const augmented = (await transform(
       host as unknown as IrisGridModel
     )) as unknown as PivotBuilderProxyModel;
     await flushMicrotasks();
 
-    // The probe fired even though `persisted.pivot` is null — the trigger is
-    // the ui derivation.
-    expect(getPsp).toHaveBeenCalled();
     // The model derived and routed a pivot (raw ui lists; sanitization happens
-    // at the build choke point). Persisted raw intent is untouched.
+    // at the build choke point).
     expect(augmented.pivotConfig).toEqual({
       rowKeys: ['A', 'B'],
       columnKeys: ['C', 'D'],
@@ -1624,13 +1551,12 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
     expect(augmented.builderConfig.pivot).toBeNull();
   });
 
-  it('skips the probe when the persisted ui derives a rollup (no live pivot columns)', async () => {
+  it('derives a ROLLUP when the persisted ui has no live pivot columns', async () => {
     const original = new FakeOriginalModel([
       col('A', STRING),
       col('price', DOUBLE),
     ]);
     const host = new FakeHostModel(original);
-    const getPsp = jest.fn(() => Promise.reject(new Error('no psp')));
 
     const persisted: PivotBuilderConfig = {
       pivot: null,
@@ -1642,18 +1568,13 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
       }),
     };
 
-    const transform = makePivotModelTransform(
-      {} as never,
-      getPsp as never,
-      () => persisted
-    );
+    const transform = makePivotModelTransform(corePlusDh, () => persisted);
     const restored = transform(host as unknown as IrisGridModel);
+    await awaitHydrationWrite(host);
     host.settleSwap();
     const augmented = (await restored) as unknown as PivotBuilderProxyModel;
 
-    // All pivot columns are stale → derivation picks rollup → no PSP probe
-    // (and its rejection therefore doesn't fail the model build).
-    expect(getPsp).not.toHaveBeenCalled();
+    // All pivot columns are stale → derivation picks rollup.
     expect(host.hostRollupWrites).toHaveLength(1);
     expect(
       (host.hostRollupWrites[0] as { groupingColumns: string[] })
@@ -1662,16 +1583,10 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
     expect(augmented.pivotConfig).toBeNull();
   });
 
-  it('skips the probe when the host reports rollup unavailable (pivot underivable)', async () => {
-    // Regression: the probe trigger used an optimistic `rollupAvailable: true`,
-    // fatally probing PSP for a pivot the model's own derivation (which reads
-    // the host's LIVE flag) could never build. With rollup unavailable the
-    // derivation falls to totals, so no probe — and its rejection must not
-    // fail the model build.
+  it('derives totals when the host reports rollup unavailable', async () => {
     const original = new FakeOriginalModel([col('A', STRING), col('C', INT)]);
     const host = new FakeHostModel(original);
     host.isRollupAvailable = false;
-    const getPsp = jest.fn(() => Promise.reject(new Error('no psp')));
 
     const persisted: PivotBuilderConfig = {
       pivot: null,
@@ -1683,16 +1598,11 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
       }),
     };
 
-    const transform = makePivotModelTransform(
-      {} as never,
-      getPsp as never,
-      () => persisted
-    );
+    const transform = makePivotModelTransform(corePlusDh, () => persisted);
     const augmented = (await transform(
       host as unknown as IrisGridModel
     )) as unknown as PivotBuilderProxyModel;
 
-    expect(getPsp).not.toHaveBeenCalled();
     expect(augmented.pivotConfig).toBeNull();
     expect(host.hostRollupWrites).toHaveLength(0);
     // The live aggregation lands on the totals channel instead.
@@ -1702,15 +1612,20 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
     ).toEqual({ C: ['Sum'] });
   });
 
-  it('fails the model build when the ui derives a pivot but the PSP probe rejects', async () => {
-    // Intentionally fatal: a query edited to remove the pivot service must
-    // fail the build loudly rather than silently dropping to flat.
-    const original = new FakeOriginalModel([col('A', STRING), col('C', INT)]);
+  it('derives a ROLLUP instead of a PIVOT on a non-CorePlus worker', async () => {
+    // Same live pivot column `C` as the CorePlus case, but the dh is not
+    // CorePlus, so pivot is unavailable and the derivation falls back to a
+    // rollup — the Pivot section is CorePlus-only.
+    const original = new FakeOriginalModel([
+      col('A', STRING),
+      col('C', INT),
+      col('F', STRING),
+    ]);
     const host = new FakeHostModel(original);
 
     const persisted: PivotBuilderConfig = {
       pivot: null,
-      rollup: null,
+      rollup: makeRollup(['A'], { First: ['F'] }),
       totals: null,
       ui: makeUi(makeAggregationSettings('Sum', ['C']), {
         rollupRows: ['A'],
@@ -1718,13 +1633,195 @@ describe('makePivotModelTransform — ui-driven probe trigger', () => {
       }),
     };
 
-    const transform = makePivotModelTransform(
-      {} as never,
-      (() => Promise.reject(new Error('no psp'))) as never,
-      () => persisted
+    const transform = makePivotModelTransform({} as never, () => persisted);
+    const restored = transform(host as unknown as IrisGridModel);
+    await awaitHydrationWrite(host);
+    host.settleSwap();
+    const augmented = (await restored) as unknown as PivotBuilderProxyModel;
+
+    expect(augmented.pivotConfig).toBeNull();
+    expect(host.hostRollupWrites).toHaveLength(1);
+    expect(
+      (host.hostRollupWrites[0] as { groupingColumns: string[] })
+        .groupingColumns
+    ).toEqual(['A']);
+  });
+
+  describe('legacy (no-ui) pivot hydration when the worker cannot pivot', () => {
+    // `PivotService.getInstance(table)` rejects, so `pivotServiceAvailable`
+    // is `false`. A legacy config has no `ui` to re-derive from, so the model
+    // itself must honor that — otherwise the build would reject into the
+    // host's fatal path.
+    const oldCorePlusDh = makeCorePlusDh(
+      jest.fn(() => Promise.reject(new Error('unsupported')))
     );
-    await expect(transform(host as unknown as IrisGridModel)).rejects.toThrow(
-      'no psp'
+    const columns = [
+      col('region', STRING),
+      col('side', STRING),
+      col('price', DOUBLE),
+    ];
+
+    it('downgrades to a rollup on the row keys, carrying the pivot aggregations', async () => {
+      const original = new FakeOriginalModel(columns);
+      const host = new FakeHostModel(original);
+      const setNextModel = jest.spyOn(host, 'setNextModel');
+
+      const persisted: PivotBuilderConfig = {
+        pivot: makePivot({
+          rowKeys: ['region'],
+          columnKeys: ['side'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      };
+
+      const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+      const restored = transform(host as unknown as IrisGridModel);
+      await awaitHydrationWrite(host);
+      host.settleSwap();
+      const augmented = (await restored) as unknown as PivotBuilderProxyModel;
+
+      expect(augmented.pivotConfig).toBeNull();
+      expect(host.hostRollupWrites).toHaveLength(1);
+      expect(host.hostRollupWrites[0]).toMatchObject({
+        groupingColumns: ['region'],
+        aggregations: { Sum: ['price'] },
+      });
+      expect(original.totalsWrites).toHaveLength(0);
+      // Saved intent is preserved: the raw pivot stays in the builder config.
+      expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+      // Pivot builds route through `setNextModel`; the fake's rollup write
+      // does not, so no call means no pivot build was attempted.
+      expect(setNextModel).not.toHaveBeenCalled();
+    });
+
+    it('downgrades to a standalone totals row when the pivot has no row keys', async () => {
+      const original = new FakeOriginalModel(columns);
+      const host = new FakeHostModel(original);
+      const setNextModel = jest.spyOn(host, 'setNextModel');
+
+      const persisted: PivotBuilderConfig = {
+        pivot: makePivot({
+          rowKeys: [],
+          columnKeys: ['side'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      };
+
+      const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+      const augmented = (await transform(
+        host as unknown as IrisGridModel
+      )) as unknown as PivotBuilderProxyModel;
+
+      expect(augmented.pivotConfig).toBeNull();
+      expect(host.hostRollupWrites).toHaveLength(0);
+      expect(original.totalsWrites).toHaveLength(1);
+      expect(
+        (original.totalsWrites[0] as { operationMap: unknown }).operationMap
+      ).toEqual({ price: ['Sum'] });
+      expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+      // The fallback is a host-forwarding detail, not user totals state.
+      expect(augmented.builderConfig.totals).toBeNull();
+      expect(setNextModel).not.toHaveBeenCalled();
+    });
+
+    it('downgrades to a totals row instead of a rollup when the host has rollup unavailable', async () => {
+      // The host's `rollupConfig` setter throws when rollup is unavailable
+      // (e.g. Select Distinct is active). A salvaged rollup must not be
+      // attempted then — the throw would escape hydration before the
+      // builder config is recorded, leaving the panel with an empty config.
+      const original = new FakeOriginalModel(columns);
+      const host = new FakeHostModel(original);
+      host.isRollupAvailable = false;
+
+      const persisted: PivotBuilderConfig = {
+        pivot: makePivot({
+          rowKeys: ['region'],
+          columnKeys: ['side'],
+          aggregations: [{ operation: 'Sum', columns: ['price'] }],
+        }),
+        rollup: null,
+        totals: null,
+      };
+
+      const transform = makePivotModelTransform(oldCorePlusDh, () => persisted);
+      const augmented = (await transform(
+        host as unknown as IrisGridModel
+      )) as unknown as PivotBuilderProxyModel;
+
+      expect(augmented.pivotConfig).toBeNull();
+      expect(host.hostRollupWrites).toHaveLength(0);
+      expect(original.totalsWrites).toHaveLength(1);
+      expect(
+        (original.totalsWrites[0] as { operationMap: unknown }).operationMap
+      ).toEqual({ price: ['Sum'] });
+      expect(augmented.builderConfig.pivot).toEqual(persisted.pivot);
+    });
+  });
+});
+
+describe('pivotServiceAvailable', () => {
+  const columns = [
+    col('region', STRING),
+    col('side', STRING),
+    col('price', DOUBLE),
+  ];
+
+  it('is false on a non-CorePlus worker without calling the service', async () => {
+    const { proxy } = makeProxy(columns);
+    await expect(proxy.pivotServiceAvailable).resolves.toBe(false);
+  });
+
+  it('is true when getInstance resolves, and the first build reuses that call', async () => {
+    const getInstance = jest.fn(() =>
+      Promise.resolve({ createPivotTable: () => Promise.resolve({}) })
     );
+    const { proxy } = makeProxy(columns, makeCorePlusDh(getInstance));
+    await expect(proxy.pivotServiceAvailable).resolves.toBe(true);
+    expect(getInstance).toHaveBeenCalledTimes(1);
+
+    await proxy.applyPivotBuilderConfig({
+      pivot: makePivot({
+        rowKeys: ['region'],
+        columnKeys: ['side'],
+        aggregations: [{ operation: 'Sum', columns: ['price'] }],
+      }),
+      rollup: null,
+      totals: null,
+    });
+    expect(proxy.pivotConfig).not.toBeNull();
+    expect(getInstance).toHaveBeenCalledTimes(1);
+  });
+
+  it('is false when getInstance rejects, and never rejects itself', async () => {
+    const { proxy } = makeProxy(
+      columns,
+      makeCorePlusDh(jest.fn(() => Promise.reject(new Error('unsupported'))))
+    );
+    await expect(proxy.pivotServiceAvailable).resolves.toBe(false);
+  });
+
+  it('is false when getInstance throws synchronously, and the model still builds', async () => {
+    const dh = makeCorePlusDh(
+      jest.fn(() => {
+        throw new Error('boom');
+      })
+    );
+    const { proxy } = makeProxy(columns, dh);
+    await expect(proxy.pivotServiceAvailable).resolves.toBe(false);
+
+    // Hydration must not reject either: the panel renders with rollup/totals.
+    const host = new FakeHostModel(new FakeOriginalModel(columns));
+    const transform = makePivotModelTransform(dh, () => ({
+      pivot: null,
+      rollup: null,
+      totals: null,
+    }));
+    await expect(
+      transform(host as unknown as IrisGridModel)
+    ).resolves.toBeDefined();
   });
 });

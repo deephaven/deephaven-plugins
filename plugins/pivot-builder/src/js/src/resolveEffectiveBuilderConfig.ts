@@ -25,7 +25,7 @@ export interface EffectiveBuilderConfig {
  * Feature availability the derivation gates on. `rollupAvailable` reflects
  * whether the host model can currently apply a rollup (rollup and Select
  * Distinct are mutually exclusive); `pivotAvailable` reflects whether the
- * worker's PivotService probe reported `ready`. Both gate their respective
+ * worker's PivotService resolved (`pivotServiceAvailable`). Both gate their
  * cards off when false (a rollup/pivot write would otherwise silently no-op or
  * hang), falling back to a lower mode.
  */
@@ -87,11 +87,11 @@ export function resolveEffectiveBuilderConfig(
     ? ui.aggregations
     : EMPTY_AGGREGATION_SETTINGS;
 
-  // Pivot is valid with empty rowKeys (PSP collapses to a single row). It is
-  // NOT valid with an empty aggregations map, but that `Count` fallback is
+  // Pivot is valid with empty rowKeys (the pivot collapses to a single row). It
+  // is NOT valid with an empty aggregations map, but that `Count` fallback is
   // synthesized quietly at the `createPivotTable` call so it never leaks into
-  // the persisted intent. Also gate on PSP being available; otherwise
-  // createPivotTable hangs and the proxy times out.
+  // the persisted intent. Also gate on the PivotService being available;
+  // otherwise createPivotTable hangs and the proxy times out.
   const pivotActive =
     ui.globalOn &&
     pivotAvailable &&
