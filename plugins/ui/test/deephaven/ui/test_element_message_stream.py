@@ -326,6 +326,30 @@ class ElementMessageStreamResponseOrderTestCase(BaseTestCase):
         messages = _sent_messages(connection)
         self.assertEqual([m.get("id") for m in messages], [1])
 
+    def test_response_waits_for_renders_queued_by_effects(self):
+        import deephaven.ui as ui
+
+        @ui.component
+        def echo():
+            value, set_value = ui.use_state(0)
+            shown, set_shown = ui.use_state(0)
+            ui.use_effect(lambda: set_shown(value) if value else None, [value])
+            return ui.button(f"shown {shown}", on_press=lambda: set_value(value + 1))
+
+        stream, connection = self._make_rendered_stream(echo())
+        # The effect leaves the stream dirty, so the render loop queues itself again
+        with patch(
+            "deephaven.ui.object_types.ElementMessageStream.submit_task"
+        ) as submit_task:
+            self._call_and_process(stream, next(iter(stream._callable_dict)))
+            self.assertEqual(submit_task.call_count, 1)
+            self.assertNotIn(1, [m.get("id") for m in _sent_messages(connection)])
+            stream._process_callable_queue()
+
+        messages = _sent_messages(connection)
+        response_index = [m.get("id") for m in messages].index(1)
+        self.assertIn("shown 1", json.dumps(messages[:response_index]))
+
 
 class ElementMessageStreamCallableRegistryTestCase(BaseTestCase):
     def setUp(self) -> None:

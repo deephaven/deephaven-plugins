@@ -301,7 +301,13 @@ class ElementMessageStream(MessageStream, RootRenderContextProtocol):
                 if self._is_dirty and not self._is_closed:
                     self._render()
 
-                if not self._is_closed:
+                # Effects from the render can queue more work. Hold responses until it's done, so a resolved
+                # request means the client has the final document.
+                if (
+                    not self._is_closed
+                    and not self._is_dirty
+                    and self._callable_queue.empty()
+                ):
                     self._send_pending_responses()
         except Exception as e:
             # Something catastrophic happened, such as the connection failing. Log it and close the connection

@@ -18,4 +18,15 @@ describe('CheckboxGroup', () => {
     expect(screen.getByRole('checkbox', { name: 'Apple' })).toBeTruthy();
     expect(screen.getByRole('checkbox', { name: 'Banana' })).toBeTruthy();
   });
+
+  it('renders boolean children as checkboxes', () => {
+    render(
+      <Provider theme={defaultTheme}>
+        <CheckboxGroup label="Flags">{[true, false]}</CheckboxGroup>
+      </Provider>
+    );
+
+    expect(screen.getByRole('checkbox', { name: 'true' })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'false' })).toBeTruthy();
+  });
 });

@@ -13,17 +13,23 @@ function useDebouncedOnChange<T, P = T>(
   const [pending, setPending] = useState(false);
   const prevPropValue = usePrevious(propValue);
   const prevIsFocused = usePrevious(isFocused);
+  const prevPending = usePrevious(pending);
+  // Identifies the latest user change, so an older change resolving doesn't clear `pending` while a newer one is queued
+  const latestChangeId = useRef(0);
   const log = Log.module('@deephaven/js-plugin-ui/useDebouncedValue');
 
   // Update local value to match a new propValue from the server when no user
   // changes are queued. Skip while the input is focused so we don't change the
   // value out from under the user while they are typing. When the input loses
-  // focus, sync to the latest propValue even if it didn't change on this
-  // render.
+  // focus, or the user's changes have all been handled, sync to the latest
+  // propValue even if it didn't change on this render. The server sends the
+  // re-render from a change before the change resolves, so a new propValue can
+  // arrive while it is still pending.
   const justBlurred = prevIsFocused === true && isFocused === false;
+  const justSettled = prevPending === true && !pending;
   const propValueChanged = propValue !== prevPropValue;
   if (
-    (propValueChanged || justBlurred) &&
+    (propValueChanged || justBlurred || justSettled) &&
     propValue !== value &&
     propValue !== undefined &&
     !pending &&
@@ -42,12 +48,15 @@ function useDebouncedOnChange<T, P = T>(
 
   const propDebouncedOnChange = useCallback(
     async (newValue: T) => {
+      const changeId = latestChangeId.current;
       try {
         await propOnChangeRef.current?.(newValue);
       } catch (e) {
         log.warn('Error returned from onChange', e);
       }
-      setPending(false);
+      if (changeId === latestChangeId.current) {
+        setPending(false);
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -60,6 +69,7 @@ function useDebouncedOnChange<T, P = T>(
 
   const onChange = useCallback(
     (newValue: T) => {
+      latestChangeId.current += 1;
       setPending(true);
       debouncedOnChange(newValue);
       setValue(newValue);

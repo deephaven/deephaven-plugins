@@ -76,4 +76,56 @@ describe('useDebouncedOnChange', () => {
     });
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  describe('when the server re-renders before the change resolves', () => {
+    function renderWithDeferredChanges() {
+      const resolvers: (() => void)[] = [];
+      const onChange = jest.fn(
+        () =>
+          new Promise<void>(resolve => {
+            resolvers.push(resolve);
+          })
+      );
+      const hook = renderHook(
+        ({ propValue }) => useDebouncedOnChange(propValue, onChange),
+        { initialProps: { propValue: 'hi' } }
+      );
+      const change = (value: string) =>
+        act(() => {
+          const [, handleChange] = hook.result.current;
+          handleChange(value);
+          jest.advanceTimersByTime(DEBOUNCE_MS);
+        });
+      const resolve = (index: number) =>
+        act(async () => {
+          resolvers[index]();
+        });
+      return { ...hook, change, resolve };
+    }
+
+    it('shows the server value once the change resolves', async () => {
+      const { result, rerender, change, resolve } = renderWithDeferredChanges();
+
+      change('abc');
+      rerender({ propValue: 'ABC' });
+      expect(result.current[0]).toBe('abc');
+
+      await resolve(0);
+      expect(result.current[0]).toBe('ABC');
+    });
+
+    it('keeps a newer change when an older one resolves', async () => {
+      const { result, rerender, change, resolve } = renderWithDeferredChanges();
+
+      change('a');
+      change('ab');
+      rerender({ propValue: 'A' });
+      await resolve(0);
+      expect(result.current[0]).toBe('ab');
+
+      rerender({ propValue: 'AB' });
+      await resolve(1);
+      expect(result.current[0]).toBe('AB');
+    });
+  });
 });
