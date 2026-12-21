@@ -123,25 +123,22 @@
   }
 }
 
-// Pending state while awaiting a server callback, delayed in two steps so fast callbacks don't flash:
-// the content dims first, then an indicator shows. The indicator is a highlight travelling around the border,
-// or a bar sliding underneath for open elements (links, radios, quiet elements) that have no border to draw on.
-// The indicator uses ::before since Spectrum uses ::after for the focus ring.
-$callback-pending-dim-delay: 150ms;
-$callback-pending-dim-opacity: 0.5;
-$callback-pending-indicator-delay: 1s;
-$callback-pending-indicator-duration: 1.2s;
-$callback-pending-color: var(--dh-color-accent-1100);
+// Pending state while awaiting a server callback, delayed so fast callbacks don't flash.
+// A highlight travels around the border, or a bar slides underneath open elements (links, radios, checkboxes and
+// quiet elements) that have no border to draw on. Uses ::before since Spectrum uses ::after for the focus ring.
+$callback-pending-delay: 150ms;
+$callback-pending-duration: 1.2s;
+$callback-pending-color: color-mix(
+  in srgb,
+  var(--dh-color-fg) 50%,
+  transparent
+);
 $callback-pending-bar-height: 2px;
 
 @property --ui-callback-pending-angle {
   syntax: '<angle>';
   initial-value: 0deg;
   inherits: false;
-}
-
-@mixin callback-pending-dim {
-  animation: ui-callback-pending-dim 150ms $callback-pending-dim-delay forwards;
 }
 
 @mixin callback-pending-indicator {
@@ -168,9 +165,9 @@ $callback-pending-bar-height: 2px;
   mask-clip: content-box, border-box;
   mask-composite: exclude;
   animation:
-    ui-callback-pending-spin $callback-pending-indicator-duration linear
-      $callback-pending-indicator-delay infinite,
-    ui-callback-pending-show 0s $callback-pending-indicator-delay forwards;
+    ui-callback-pending-spin $callback-pending-duration linear
+      $callback-pending-delay infinite,
+    ui-callback-pending-show 0s $callback-pending-delay forwards;
 }
 
 @mixin callback-pending-bar {
@@ -189,21 +186,17 @@ $callback-pending-bar-height: 2px;
     40% 100%,
     100% 100%;
   animation:
-    ui-callback-pending-slide $callback-pending-indicator-duration linear
-      $callback-pending-indicator-delay infinite,
-    ui-callback-pending-show 0s $callback-pending-indicator-delay forwards;
+    ui-callback-pending-slide $callback-pending-duration linear
+      $callback-pending-delay infinite,
+    ui-callback-pending-show 0s $callback-pending-delay forwards;
 }
 
 .ui-callback-pending {
   cursor: progress;
 
-  // Buttons, links and radios draw on themselves
+  // Buttons, links, radios and checkboxes draw on themselves
   &:not(.ui-callback-pending-field) {
     position: relative;
-
-    > * {
-      @include callback-pending-dim;
-    }
 
     &:not(.ui-callback-pending-open)::before {
       --ring-width: var(--spectrum-button-border-width, 2px);
@@ -217,21 +210,26 @@ $callback-pending-bar-height: 2px;
     &.ui-callback-pending-open::before {
       @include callback-pending-bar;
     }
-  }
 
-  // Links only contain text, so dim the text itself
-  &[class*='spectrum-Link'] {
-    animation: ui-callback-pending-dim-text 150ms $callback-pending-dim-delay
-      forwards;
+    // Tables usually fill their panel, so draw inside the edge where the panel won't clip it, above the grid
+    &.ui-table-container::before {
+      inset: 0;
+      z-index: 10;
+      border-radius: 0;
+    }
+
+    // Checkboxes and radios can stretch to fill their container, so shrink them to keep the bar under the item
+    &.ui-callback-pending-open:is(
+        [class*='spectrum-Checkbox'],
+        [class*='spectrum-Radio']
+      ) {
+      width: fit-content;
+    }
   }
 
   // Fields draw around the input rather than the label
   &.ui-callback-pending-field > [class*='spectrum-Field-field'] {
     position: relative;
-
-    > * {
-      @include callback-pending-dim;
-    }
   }
 
   &.ui-callback-pending-field:not(.ui-callback-pending-open)
@@ -248,21 +246,11 @@ $callback-pending-bar-height: 2px;
     > [class*='spectrum-Field-field']::before {
     @include callback-pending-bar;
   }
-}
 
-@keyframes ui-callback-pending-dim {
-  to {
-    opacity: $callback-pending-dim-opacity;
-  }
-}
-
-@keyframes ui-callback-pending-dim-text {
-  to {
-    -webkit-text-fill-color: color-mix(
-      in srgb,
-      currentcolor #{$callback-pending-dim-opacity * 100%},
-      transparent
-    );
+  // Radio and checkbox groups fill their container, so shrink them to their items to keep the bar under the items
+  &.ui-callback-pending-field.ui-callback-pending-open
+    > [class*='spectrum-FieldGroup-group'] {
+    width: fit-content;
   }
 }
 

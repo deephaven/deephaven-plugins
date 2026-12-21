@@ -33,15 +33,15 @@ any of its callbacks are unresolved. No API change and no opt-in.
 - Server: hold each JSON-RPC response until after the render it triggered has been sent, so "resolved" means "the UI
   is up to date".
 - Client: `usePendingProps` wraps function props, counts unresolved promises, and adds `ui-callback-pending`, which
-  sets `cursor: progress`. The CSS shows the state in two steps so fast handlers never show it: after 150ms the content
-  dims, and after 1s a highlight travels around the border (around the input for fields). Open components with no
-  border to draw on (links, radios, radio groups and anything quiet) get a bar sliding underneath instead
-  (`ui-callback-pending-open`).
-- `useOptimisticValue` keeps the user's new selection shown on pickers, combo boxes, multi selects and radio groups
-  until the change resolves. The latest change wins.
+  sets `cursor: progress`. After 150ms, so fast handlers never show it, a subtle neutral highlight travels around the
+  border (around the input for fields). Open components with no border to draw on (links, radios, checkboxes, their
+  groups and anything quiet) get a bar sliding underneath instead (`ui-callback-pending-open`), sized to the items.
+- `useOptimisticValue` keeps the user's new selection shown on pickers, combo boxes, multi selects, radio groups,
+  checkboxes and checkbox groups until the change resolves. The latest change wins.
 - Covered: buttons, action/toggle/logic buttons, links, text/number/search/date/time fields, pickers, combo box,
-  multi select, radio group. **Not covered yet: `ui.table`** (the ticket's main example), checkbox, switch, slider,
-  tabs, list view, menus.
+  multi select, radio group, checkbox, checkbox group, and `ui.table` (the ticket's main example: press, double press
+  and selection change handlers draw the ring just inside the table's edge). **Not covered yet:** switch, slider, tabs,
+  list view, menus. Checkboxes inside a checkbox group only show the group's pending state.
 
 Pros: works for every existing dashboard with no code changes; the signal sits where the user acted. Cons: always on;
 the look is ours rather than the user's; every component type needs wiring.
