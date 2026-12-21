@@ -327,7 +327,11 @@ class ElementMessageStreamResponseOrderTestCase(BaseTestCase):
         self.assertEqual([m.get("id") for m in messages], [1])
 
     def test_response_waits_for_renders_queued_by_effects(self):
+        import sys
         import deephaven.ui as ui
+        from deephaven.ui.object_types.ElementMessageStream import (
+            ElementMessageStream,
+        )
 
         @ui.component
         def echo():
@@ -338,9 +342,9 @@ class ElementMessageStreamResponseOrderTestCase(BaseTestCase):
 
         stream, connection = self._make_rendered_stream(echo())
         # The effect leaves the stream dirty, so the render loop queues itself again
-        with patch(
-            "deephaven.ui.object_types.ElementMessageStream.submit_task"
-        ) as submit_task:
+        # The package re-exports the class under the module's name, so patch the module object itself
+        stream_module = sys.modules[ElementMessageStream.__module__]
+        with patch.object(stream_module, "submit_task") as submit_task:
             self._call_and_process(stream, next(iter(stream._callable_dict)))
             self.assertEqual(submit_task.call_count, 1)
             self.assertNotIn(1, [m.get("id") for m in _sent_messages(connection)])
