@@ -233,13 +233,20 @@ describe('Inner model methods', () => {
   }
 
   test('run with this model so its overrides apply', () => {
+    const inner = new InnerModel();
+    const textForCell = jest.spyOn(inner, 'textForCell');
     const model = new UITableModel({
       dh: MOCK_DH,
-      model: new InnerModel() as unknown as IrisGridTableModel,
+      model: inner as unknown as IrisGridTableModel,
       format: [{ value: '0.00' }],
       displayNameMap: {},
     });
+    // UITableModel doesn't define textForCell, so the inner model's runs, but
+    // with UITableModel as `this`. Its formatForCell override then applies the
+    // value format; the inner model's formatForCell would return undefined.
     expect(model.textForCell(0, 0)).toBe('0.00');
+    expect(textForCell).toHaveBeenCalledTimes(1);
+    expect(textForCell.mock.contexts[0]).toBe(model);
   });
 });
 

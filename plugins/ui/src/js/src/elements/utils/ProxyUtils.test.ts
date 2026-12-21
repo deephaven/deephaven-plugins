@@ -1,37 +1,67 @@
+/* eslint-disable class-methods-use-this */
 /* eslint-disable max-classes-per-file */
-import { createForwardingProxy } from './ProxyUtils';
+import { createForwardingProxy, type ForwardedThis } from './ProxyUtils';
 
-class Inner {
+class Base {
+  inherited(): string {
+    return 'base';
+  }
+}
+
+// The target and inner object share members, to check which one is used
+class Inner extends Base {
   value = 'inner';
+
+  innerValue = 'inner';
+
+  override inherited(): string {
+    return 'inner';
+  }
+
+  name(): string {
+    return 'inner';
+  }
+
+  /** Calls `name` through `this`, so the result shows what `this` was */
+  getName(): string {
+    return this.name();
+  }
 
   getThis(): unknown {
     return this;
   }
 }
 
-class Base {
-  // eslint-disable-next-line class-methods-use-this
-  baseValue(): string {
-    return 'base';
-  }
-}
-
 class Target extends Base {
   inner: Inner;
 
-  private ownValue = 'target';
+  value = 'target';
+
+  private setterValue = '';
 
   constructor(inner: Inner) {
     super();
     this.inner = inner;
   }
 
-  get targetValue(): string {
-    return this.ownValue;
+  name(): string {
+    return 'target';
   }
 
-  set targetValue(value: string) {
-    this.ownValue = value;
+  getTargetThis(): unknown {
+    return this;
+  }
+
+  get targetThis(): unknown {
+    return this;
+  }
+
+  get targetSetterValue(): string {
+    return this.setterValue;
+  }
+
+  set targetSetterValue(value: string) {
+    this.setterValue = value;
   }
 }
 
@@ -40,62 +70,114 @@ type Proxied = Target & Inner;
 function makeProxy(
   inner: Inner,
   options: Partial<Parameters<typeof createForwardingProxy>[1]> = {}
-): Proxied {
-  return createForwardingProxy(new Target(inner), {
-    getInner: target => target.inner,
+): { proxy: Proxied; target: Target } {
+  const target = new Target(inner);
+  const proxy = createForwardingProxy(target, {
+    getInner: t => (t as Target).inner,
     ...options,
   }) as Proxied;
+  return { proxy, target };
 }
 
 describe('createForwardingProxy', () => {
-  it('uses target members and forwards the rest', () => {
+  it('uses target members over the inner object members', () => {
+    const { proxy } = makeProxy(new Inner());
+    expect(proxy.value).toBe('target');
+    expect(proxy.name()).toBe('target');
+    expect(proxy.innerValue).toBe('inner');
+    expect('innerValue' in proxy).toBe(true);
+  });
+
+  it('sets target members on the target and the rest on the inner object', () => {
     const inner = new Inner();
-    const proxy = makeProxy(inner);
-    expect(proxy.targetValue).toBe('target');
-    expect(proxy.value).toBe('inner');
-    expect('value' in proxy).toBe(true);
-
-    proxy.targetValue = 'a';
-    proxy.value = 'b';
-    expect(proxy.targetValue).toBe('a');
-    expect(inner.value).toBe('b');
+    const { proxy, target } = makeProxy(inner);
+    proxy.value = 'a';
+    proxy.targetSetterValue = 'b';
+    proxy.innerValue = 'c';
+    expect(target.value).toBe('a');
+    expect(inner.value).toBe('inner');
+    expect(target.targetSetterValue).toBe('b');
+    expect(inner.innerValue).toBe('c');
+    expect(Object.prototype.hasOwnProperty.call(target, 'innerValue')).toBe(
+      false
+    );
   });
 
-  it('forwards members on and above the base prototype', () => {
-    const inner = Object.assign(new Inner(), { baseValue: () => 'inner' });
-    const proxy = makeProxy(inner, { basePrototype: Base.prototype });
-    expect(proxy.baseValue()).toBe('inner');
-    expect(makeProxy(inner).baseValue()).toBe('base');
+  it('forwards members the target only inherits from the base prototype', () => {
+    const inner = new Inner();
+    expect(makeProxy(inner).proxy.inherited()).toBe('base');
+    expect(
+      makeProxy(inner, { basePrototype: Base.prototype }).proxy.inherited()
+    ).toBe('inner');
   });
 
-  describe('innerFromProxy', () => {
-    it('runs forwarded methods against the inner object when called on the proxy', () => {
+  it.each([
+    [false, 'proxy'],
+    [true, 'target'],
+  ] as const)(
+    'with bindTarget %s, runs target methods and getters with the %s',
+    (bindTarget, expected) => {
+      const { proxy, target } = makeProxy(new Inner(), { bindTarget });
+      const expectedThis = expected === 'proxy' ? proxy : target;
+      expect(proxy.getTargetThis()).toBe(expectedThis);
+      expect(proxy.targetThis).toBe(expectedThis);
+    }
+  );
+
+  describe.each<[ForwardedThis, 'proxy' | 'inner', 'caller' | 'inner']>([
+    ['caller', 'proxy', 'caller'],
+    ['inner', 'inner', 'inner'],
+    ['innerFromProxy', 'inner', 'caller'],
+  ])('forwardedThis %s', (forwardedThis, fromProxy, fromCaller) => {
+    it(`runs forwarded methods with the ${fromProxy} when called on the proxy`, () => {
       const inner = new Inner();
-      const proxy = makeProxy(inner, { forwardedThis: 'innerFromProxy' });
-      expect(proxy.getThis()).toBe(inner);
+      const { proxy } = makeProxy(inner, { forwardedThis });
+      expect(proxy.getThis()).toBe(fromProxy === 'proxy' ? proxy : inner);
+      // With `this` as the proxy, the target's `name` is used
+      expect(proxy.getName()).toBe(fromProxy === 'proxy' ? 'target' : 'inner');
       expect(proxy.getThis).toBe(proxy.getThis);
     });
 
-    it('keeps the caller `this` for other callers', () => {
-      const proxy = makeProxy(new Inner(), { forwardedThis: 'innerFromProxy' });
-      const caller = {};
-      expect(proxy.getThis.call(caller)).toBe(caller);
+    it(`runs forwarded methods with the ${fromCaller} when called with another this`, () => {
+      const inner = new Inner();
+      const { proxy } = makeProxy(inner, { forwardedThis });
+      const caller = { name: () => 'caller' };
+      expect(proxy.getThis.call(caller)).toBe(
+        fromCaller === 'caller' ? caller : inner
+      );
+      expect(proxy.getName.call(caller)).toBe(
+        fromCaller === 'caller' ? 'caller' : 'inner'
+      );
     });
+  });
 
-    it('uses the current inner object after it changes', () => {
-      const proxy = makeProxy(new Inner(), { forwardedThis: 'innerFromProxy' });
+  it.each<ForwardedThis>(['inner', 'innerFromProxy'])(
+    'with forwardedThis %s, uses the current inner object after it changes',
+    forwardedThis => {
+      const { proxy } = makeProxy(new Inner(), { forwardedThis });
       proxy.getThis();
       const newInner = new Inner();
       proxy.inner = newInner;
       expect(proxy.getThis()).toBe(newInner);
-    });
+    }
+  );
 
-    it('returns functions set on the inner object as is', () => {
-      const inner = new Inner();
-      const getThis = jest.fn();
-      inner.getThis = getThis;
-      const proxy = makeProxy(inner, { forwardedThis: 'innerFromProxy' });
-      expect(proxy.getThis).toBe(getThis);
+  it('with forwardedThis inner, binds functions set on the inner object', () => {
+    const inner = new Inner();
+    const getThis = jest.fn(function getThisMock(this: unknown) {
+      return this;
     });
+    inner.getThis = getThis;
+    const { proxy } = makeProxy(inner, { forwardedThis: 'inner' });
+    expect(proxy.getThis()).toBe(inner);
+    expect(getThis).toHaveBeenCalled();
+  });
+
+  it('with forwardedThis innerFromProxy, returns functions set on the inner object as is', () => {
+    const inner = new Inner();
+    const getThis = jest.fn();
+    inner.getThis = getThis;
+    const { proxy } = makeProxy(inner, { forwardedThis: 'innerFromProxy' });
+    expect(proxy.getThis).toBe(getThis);
   });
 });
