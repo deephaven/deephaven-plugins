@@ -14,9 +14,10 @@ runs, on controls (buttons, pickers, …) as well as tables, possibly at a finer
 
 ## Constraints
 
-- Callbacks and renders run one at a time on the widget's render thread
-  ([ElementMessageStream.py](../plugins/ui/src/deephaven/ui/object_types/ElementMessageStream.py)). A slow handler
-  delays every later event and render in that widget, so "pending" also covers time spent queued.
+- Callbacks and renders run one at a time on a single Python thread shared by every widget on the server
+  ([ElementMessageStream.py](../plugins/ui/src/deephaven/ui/object_types/ElementMessageStream.py) submits them to the
+  `concurrent` executor, which deephaven-core backs with a one-thread pool). A slow handler delays every later event
+  and render in every widget, so "pending" also covers time spent queued, possibly behind another widget's handler.
 - The client only knows a handler finished when the JSON-RPC response arrives. On `main` it is sent before the
   re-render the handler triggered, so the UI can stop showing "pending" while still showing stale data.
 - Most handlers are fast. An indicator must not flash on every click.
@@ -66,12 +67,12 @@ Most flexible, but a bigger API and only helps users who write it. Better as a f
 
 ### 4. Widget- or panel-level busy indicator
 
-Show one indicator for the whole widget while its render thread is busy: a progress bar on the panel header, or
+Show one indicator for the whole widget while it has callbacks outstanding: a progress bar on the panel header, or
 `cursor: progress` over the panel. The client knows this from outstanding callback promises (option 1's server change
 makes them accurate).
 
 Pros: covers tables and every other component at once, including callbacks not tied to a component (e.g. `use_effect`
-work); matches the single render thread. Cons: doesn't say which control is pending; a busy panel bar may be missed.
+work). Cons: doesn't say which control is pending; a busy panel bar may be missed.
 
 ### 5. Global cursor only (the ticket's suggestion)
 
