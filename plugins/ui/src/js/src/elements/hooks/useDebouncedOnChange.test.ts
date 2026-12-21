@@ -127,5 +127,29 @@ describe('useDebouncedOnChange', () => {
       await resolve(1);
       expect(result.current[0]).toBe('AB');
     });
+
+    it('keeps the change in an uncontrolled input once it resolves', async () => {
+      // Uncontrolled inputs pass their default, which never changes
+      const { result, change, resolve } = renderWithDeferredChanges();
+
+      change('abc');
+      await resolve(0);
+      expect(result.current[0]).toBe('abc');
+    });
+  });
+
+  it('keeps the change in an uncontrolled input without a handler', async () => {
+    const { result } = renderHook(() =>
+      useDebouncedOnChange('default', undefined)
+    );
+
+    act(() => {
+      const [, handleChange] = result.current;
+      handleChange('abc');
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(DEBOUNCE_MS);
+    });
+    expect(result.current[0]).toBe('abc');
   });
 });
