@@ -3,6 +3,19 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## matplotlib-v1.0.0 - 2026-12-23
+
+#### Breaking Changes
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Features
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+- - -
+
+
 ## matplotlib-v0.5.1 - 2026-12-09
 
 #### Bug Fixes
