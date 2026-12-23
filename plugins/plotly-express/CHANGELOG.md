@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## plotly-express-v1.0.0 - 2026-12-23
+
+#### Breaking Changes
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Features
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+- - -
+
+
 ## plotly-express-v0.22.0 - 2026-11-04
 
 #### Features
