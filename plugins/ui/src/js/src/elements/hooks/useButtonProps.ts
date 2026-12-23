@@ -1,6 +1,7 @@
 import { usePressEventCallback } from './usePressEventCallback';
 import { useFocusEventCallback } from './useFocusEventCallback';
 import { useKeyboardEventCallback } from './useKeyboardEventCallback';
+import { usePendingProps } from './usePendingCallbacks';
 import { type SerializedButtonEventProps } from '../model/SerializedPropTypes';
 import { wrapTextChildren } from '../utils';
 
@@ -17,7 +18,7 @@ export function useButtonProps<T>(props: SerializedButtonEventProps<T>): T {
     onKeyUp: propOnKeyUp,
     children,
     ...otherProps
-  } = props;
+  } = usePendingProps(props);
 
   const onPress = usePressEventCallback(propOnPress);
   const onPressStart = usePressEventCallback(propsOnPressStart);

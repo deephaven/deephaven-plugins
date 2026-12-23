@@ -13,17 +13,33 @@ function useDebouncedOnChange<T, P = T>(
   const [pending, setPending] = useState(false);
   const prevPropValue = usePrevious(propValue);
   const prevIsFocused = usePrevious(isFocused);
+  const prevPending = usePrevious(pending);
+  // Whether a new propValue arrived and was skipped while a change was pending
+  const hasSkippedPropValue = useRef(false);
+  // Identifies the latest user change, so an older change resolving doesn't clear `pending` while a newer one is queued
+  const latestChangeId = useRef(0);
   const log = Log.module('@deephaven/js-plugin-ui/useDebouncedValue');
 
   // Update local value to match a new propValue from the server when no user
   // changes are queued. Skip while the input is focused so we don't change the
   // value out from under the user while they are typing. When the input loses
   // focus, sync to the latest propValue even if it didn't change on this
-  // render.
+  // render. The server sends the re-render from a change before the change
+  // resolves, so also sync once the user's changes have all been handled if a
+  // new propValue was skipped while they were pending. Uncontrolled inputs pass
+  // their unchanging default as propValue, so they're never reset to it.
   const justBlurred = prevIsFocused === true && isFocused === false;
   const propValueChanged = propValue !== prevPropValue;
+  if (propValueChanged && pending) {
+    hasSkippedPropValue.current = true;
+  }
+  const justSettled = prevPending === true && !pending;
+  const syncSkippedPropValue = justSettled && hasSkippedPropValue.current;
+  if (justSettled) {
+    hasSkippedPropValue.current = false;
+  }
   if (
-    (propValueChanged || justBlurred) &&
+    (propValueChanged || justBlurred || syncSkippedPropValue) &&
     propValue !== value &&
     propValue !== undefined &&
     !pending &&
@@ -42,12 +58,15 @@ function useDebouncedOnChange<T, P = T>(
 
   const propDebouncedOnChange = useCallback(
     async (newValue: T) => {
+      const changeId = latestChangeId.current;
       try {
         await propOnChangeRef.current?.(newValue);
       } catch (e) {
         log.warn('Error returned from onChange', e);
       }
-      setPending(false);
+      if (changeId === latestChangeId.current) {
+        setPending(false);
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -60,6 +79,7 @@ function useDebouncedOnChange<T, P = T>(
 
   const onChange = useCallback(
     (newValue: T) => {
+      latestChangeId.current += 1;
       setPending(true);
       debouncedOnChange(newValue);
       setValue(newValue);

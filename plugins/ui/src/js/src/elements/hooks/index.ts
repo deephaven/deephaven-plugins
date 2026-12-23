@@ -5,6 +5,7 @@ export * from './useDateValueMemo';
 export * from './useFocusEventCallback';
 export * from './useKeyboardEventCallback';
 export * from './useListViewProps';
+export * from './usePendingCallbacks';
 export * from './usePickerProps';
 export * from './usePressEventCallback';
 export * from './useExportedObject';

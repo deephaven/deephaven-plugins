@@ -12,6 +12,7 @@ import {
   type SerializedTimeComponentProps,
   useTimeComponentProps,
 } from './hooks/useTimeComponentProps';
+import { usePendingProps } from './hooks/usePendingCallbacks';
 import { type TimeValue, isStringInstant } from './utils/DateTimeUtils';
 
 const EMPTY_FUNCTION = () => undefined;
@@ -41,7 +42,10 @@ export function TimeField(
     value: propValue,
     onChange: propOnChange = EMPTY_FUNCTION,
     ...otherProps
-  } = useTimeComponentProps(props, timeZone);
+  } = useTimeComponentProps(
+    usePendingProps(props, { isField: true }),
+    timeZone
+  );
 
   const [value, onChange] = useDebouncedOnChange<TimeValue | null>(
     propValue ?? defaultValue,

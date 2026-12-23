@@ -18,6 +18,8 @@ import {
 } from './hooks/usePickerProps';
 import ObjectView from './ObjectView';
 import { useObjectViewObject } from './hooks/useObjectViewObject';
+import { usePendingProps } from './hooks/usePendingCallbacks';
+import { useOptimisticValue } from './hooks/useOptimisticValue';
 import UriObjectView from './UriObjectView';
 import { getErrorShortMessage } from '../widget/WidgetErrorUtils';
 
@@ -27,7 +29,18 @@ export function Picker(
   >
 ): JSX.Element | null {
   const settings = useSelector(getSettings<RootState>);
-  const { children, ...pickerProps } = usePickerProps(props);
+  const {
+    children,
+    selectedKey: propSelectedKey,
+    onChange: propOnChange,
+    onSelectionChange: propOnSelectionChange,
+    ...otherPickerProps
+  } = usePickerProps(usePendingProps(props, { isField: true }));
+  const [selectedKey, onChange] = useOptimisticValue(
+    propSelectedKey,
+    propOnChange ?? propOnSelectionChange
+  );
+  const pickerProps = { ...otherPickerProps, selectedKey, onChange };
 
   const isObjectView =
     isElementOfType(children, ObjectView) ||

@@ -143,12 +143,9 @@ export function useOnChangeDateRangeCallback(
   callback?: SerializedDateRangeValueCallback
 ): DeserializedDateRangeValueCallback {
   return useCallback(
-    (value?: RangeValue<MappedDateValue<DateValue>>) => {
-      if (callback == null) {
-        return;
-      }
-      callback(serializeDateRangeValue(value));
-    },
+    (value?: RangeValue<MappedDateValue<DateValue>>) =>
+      // Return the server's promise so callers can wait for the change to be handled
+      callback?.(serializeDateRangeValue(value)),
     [callback]
   );
 }
