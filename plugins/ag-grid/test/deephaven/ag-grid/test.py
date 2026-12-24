@@ -49,6 +49,22 @@ class Test(BaseTestCase):
         self.assertEqual(json.loads(payload.decode()), {"columnDefs": column_defs})
         self.assertEqual(references, [table])
 
+    def test_default_row_model(self):
+        grid = AgGrid(self.make_table())
+        self.assertEqual(grid.row_model, "server_side")
+
+    def test_invalid_row_model(self):
+        with self.assertRaises(ValueError):
+            AgGrid(self.make_table(), row_model="infinite")
+
+    def test_start_sends_viewport_row_model(self):
+        table = self.make_table()
+        grid = AgGrid(table, row_model="viewport")
+        connection = MagicMock()
+        AgGridMessageStream(grid, connection).start()
+        payload, _ = connection.on_data.call_args[0]
+        self.assertEqual(json.loads(payload.decode()), {"rowModelType": "viewport"})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@ export * from './AgGridColors';
 export * from './AgGridDhTheme';
 export * from './AgGridFilterUtils';
 export * from './AgGridFormatter';
+export * from './AgGridGroupValues';
 export * from './AgGridPivotUtils';
 export * from './AgGridRenderUtils';
 export * from './AgGridSortUtils';

@@ -42,6 +42,9 @@ export function useWidgetFetch(
   /** First we load the widget object. This is the object that is sent from the server in AgGridMessageStream. */
   useEffect(() => {
     let cancelled = false;
+    let loadedTable: AgGridTableType | undefined;
+    // The previous table is closed by the cleanup, so stop showing it while fetching the new one
+    setResult(undefined);
     async function init() {
       log.debug('Fetching widget');
       const widget: DhType.Widget = await fetch();
@@ -63,7 +66,10 @@ export function useWidgetFetch(
             }
             newTable = new dh.coreplus.pivot.PivotTable(newTable);
           }
-          if (!cancelled) {
+          loadedTable = newTable;
+          if (cancelled) {
+            newTable.close();
+          } else {
             log.info('Loaded table', newTable, 'with options', options);
             setResult({ table: newTable, options });
           }
@@ -78,6 +84,8 @@ export function useWidgetFetch(
 
     return () => {
       cancelled = true;
+      // The datasources don't close the table, as it's owned by this hook
+      loadedTable?.close();
     };
   }, [dh, fetch]);
 

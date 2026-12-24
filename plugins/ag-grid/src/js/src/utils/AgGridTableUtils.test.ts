@@ -70,6 +70,7 @@ describe('getSideBar', () => {
             suppressRowGroups: false,
             suppressValues: false,
             suppressPivots: true,
+            suppressPivotMode: true,
           },
         },
       ],
@@ -91,6 +92,7 @@ describe('getSideBar', () => {
             suppressRowGroups: true,
             suppressValues: true,
             suppressPivots: true,
+            suppressPivotMode: true,
           },
         },
       ],
@@ -265,6 +267,45 @@ describe('getColumnDefs', () => {
       expect(columnDefs[1].field).toBe('col1');
       expect(columnDefs[1].pivot).toBe(true);
       expect(columnDefs[2].field).toBe('value1');
+    });
+  });
+
+  describe('with the server-side row model', () => {
+    it('lets table columns be grouped and aggregated with supported functions', () => {
+      const table = createMockTable({
+        columns: [
+          createMockColumn({ name: 'Sym' }),
+          createMockColumn({ name: 'Val', type: 'double' }),
+        ],
+      });
+      const [sym, val] = getColumnDefs(table, {}, 'serverSide');
+      expect(sym.enableRowGroup).toBe(true);
+      expect(sym.allowedAggFuncs).toEqual(['count', 'first', 'last']);
+      expect(val.allowedAggFuncs).toEqual(
+        expect.arrayContaining(['sum', 'avg', 'min', 'max'])
+      );
+    });
+
+    it('does not group tree table columns, as the server already grouped them', () => {
+      const treeTable = createMockTreeTable({
+        columns: [
+          createMockColumn({ name: 'col1' }),
+          createMockColumn({ name: 'col2' }),
+        ],
+        groupedColumns: [createMockColumn({ name: 'col1' })],
+      });
+      const columnDefs = getColumnDefs(treeTable, {}, 'serverSide');
+      expect(columnDefs.map(c => c.rowGroup ?? false)).toEqual([false, false]);
+      expect(columnDefs[1].enableRowGroup).toBeUndefined();
+      expect(columnDefs[1].enableValue).toBeUndefined();
+    });
+
+    it('does not group pivot table row sources', () => {
+      const pivotTable = createMockPivotTable({
+        rowSources: [createMockPivotSource({ name: 'row1' })],
+      });
+      const [row1] = getColumnDefs(pivotTable, {}, 'serverSide');
+      expect(row1.rowGroup).toBe(false);
     });
   });
 

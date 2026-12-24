@@ -9,6 +9,9 @@ export type AgGridWidgetOptions = {
    * column definitions generated from the table schema.
    */
   columnDefs?: Record<string, Partial<ColDef>>;
+
+  /** The row model to load data with. Defaults to `serverSide`. */
+  rowModelType?: 'serverSide' | 'viewport';
 };
 
 export default AgGridWidgetOptions;

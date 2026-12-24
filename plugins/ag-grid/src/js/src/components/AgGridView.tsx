@@ -16,16 +16,24 @@ import { AgGridReact, type AgGridReactProps } from 'ag-grid-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AgGridFormatter,
+  type AgGridRowModelType,
   getAutoGroupColumnDef,
   getColumnDefs,
   getSideBar,
+  getTreeColumnDef,
   isPivotTable,
   isTable,
+  isTreeTable,
   toGroupKeyString,
+  TREE_COLUMN_ID,
   TREE_NODE_KEY,
   type TreeNode,
 } from '../utils';
-import { DeephavenViewportDatasource } from '../datasources';
+import {
+  DeephavenServerSideDatasource,
+  DeephavenViewportDatasource,
+  getServerSideRowId,
+} from '../datasources';
 import { type AgGridTableType, type AgGridWidgetOptions } from '../types';
 
 export type AgGridViewProps = {
@@ -38,6 +46,12 @@ export type AgGridViewProps = {
   /** Settings controlling the formatting of the data */
   settings?: Settings;
 
+  /**
+   * Row model to load data with. Defaults to `options.rowModelType`, or `serverSide` if not set.
+   * Changing it recreates the grid.
+   */
+  rowModelType?: AgGridRowModelType;
+
   /** Other props to pass through to the `AgGridReact` component */
   agGridProps?: AgGridReactProps;
 };
@@ -45,16 +59,41 @@ export type AgGridViewProps = {
 const log = Log.module('@deephaven/js-plugin-ag-grid/AgGridView');
 
 /**
- * AgGrid view that uses the Server-Side Row Model and a Deephaven table as a data source to display
- * in AG Grid, with support for value formatting, sorting, and basic filtering operations.
+ * AgGrid view that uses a Deephaven table as a data source to display in AG Grid, with support for
+ * value formatting, sorting, filtering and row grouping.
+ * Uses the Server-Side Row Model by default, or the Viewport Row Model.
  */
 export function AgGridView({
   table,
   options,
   settings,
+  rowModelType: rowModelTypeProp,
   agGridProps,
 }: AgGridViewProps): JSX.Element | null {
+  const rowModelType =
+    rowModelTypeProp ?? options?.rowModelType ?? 'serverSide';
+  // AG Grid can't change the row model of an existing grid
+  return (
+    <AgGridViewInternal
+      key={rowModelType}
+      table={table}
+      options={options}
+      settings={settings}
+      rowModelType={rowModelType}
+      agGridProps={agGridProps}
+    />
+  );
+}
+
+function AgGridViewInternal({
+  table,
+  options,
+  settings,
+  rowModelType,
+  agGridProps,
+}: AgGridViewProps & { rowModelType: AgGridRowModelType }): JSX.Element {
   const dh = useApi();
+  const isServerSide = rowModelType === 'serverSide';
 
   const gridApiRef = useRef<GridApi | null>(null);
   const autoSizedColumnsRef = useRef<Set<string>>(new Set());
@@ -65,15 +104,31 @@ export function AgGridView({
   log.debug('AgGridView rendering', table);
 
   /** Map from Deephaven Table Columns to AG Grid ColDefs */
-  const colDefs: ColDef[] = useMemo(
-    () => getColumnDefs(table, options?.columnDefs),
-    [table, options]
+  const colDefs: ColDef[] = useMemo(() => {
+    const columnDefs = getColumnDefs(table, options?.columnDefs, rowModelType);
+    if (isServerSide && isTreeTable(table)) {
+      // The tree table is already grouped, so show the tree in our own column instead of AG Grid grouping it
+      return [
+        getTreeColumnDef(table.groupedColumns.map(c => c.name)),
+        ...columnDefs,
+      ];
+    }
+    return columnDefs;
+  }, [table, options, rowModelType, isServerSide]);
+
+  /** Create the datasource to pass in to AG Grid based on the Deephaven Table */
+  const datasource = useMemo(
+    () =>
+      isServerSide
+        ? new DeephavenServerSideDatasource(dh, table)
+        : new DeephavenViewportDatasource(dh, table),
+    [dh, table, isServerSide]
   );
 
-  /** Create the ViewportDatasource to pass in to AG Grid based on the Deephaven Table */
-  const datasource = useMemo(
-    () => new DeephavenViewportDatasource(dh, table),
-    [dh, table]
+  const agGridContext = agGridProps?.context;
+  const context = useMemo(
+    () => ({ ...agGridContext, datasource }),
+    [agGridContext, datasource]
   );
 
   // Create the formatter used to format cell values, currently just a
@@ -83,9 +138,10 @@ export function AgGridView({
     [dh, settings]
   );
 
+  // The Server-Side Row Model uses AG Grid's group column for grouped tables
   const autoGroupColumnDef = useMemo(
-    () => getAutoGroupColumnDef(datasource),
-    [datasource]
+    () => (isServerSide ? undefined : getAutoGroupColumnDef(datasource)),
+    [datasource, isServerSide]
   );
 
   const sideBar = useMemo(() => getSideBar(table), [table]);
@@ -98,7 +154,10 @@ export function AgGridView({
     const allColumnIds = [
       ...(gridApi.getColumns() ?? []),
       ...(gridApi.getPivotResultColumns() ?? []),
-    ].map(c => c.getColId());
+    ]
+      .map(c => c.getColId())
+      // The tree column has a fixed width, like AG Grid's own group column
+      .filter(colId => colId !== TREE_COLUMN_ID);
     // Only auto-size columns that haven't been auto-sized yet
     const columnsToAutoSize = allColumnIds.filter(
       colId => !autoSizedColumnsRef.current.has(colId)
@@ -173,20 +232,38 @@ export function AgGridView({
     [table]
   );
 
+  const rowModelProps: AgGridReactProps =
+    datasource instanceof DeephavenServerSideDatasource
+      ? {
+          rowModelType: 'serverSide',
+          serverSideDatasource: datasource,
+          viewSubscription: datasource.viewSubscription,
+          getRowId: getServerSideRowId,
+          // Child stores are closed on the server when their group collapses
+          purgeClosedRowNodes: true,
+          // Group levels are sorted too, as they can be sorted by their aggregated values
+          serverSideSortAllLevels: true,
+        }
+      : {
+          rowModelType: 'viewport',
+          viewportDatasource: datasource,
+          // With a regular table, the row IDs are just the row indices, so we don't need to specify getRowId
+          getRowId: isTable(table) ? undefined : getRowId,
+        };
+
   return (
     <AgGridReact
       // eslint-disable-next-line react/jsx-props-no-spreading
       {...agGridProps}
+      // eslint-disable-next-line react/jsx-props-no-spreading
+      {...rowModelProps}
+      context={context}
       onGridReady={handleGridReady}
       onFirstDataRendered={handleFirstDataRendered}
       onGridSizeChanged={handleGridSizeChanged}
       autoGroupColumnDef={autoGroupColumnDef}
       columnDefs={colDefs}
       dataTypeDefinitions={formatter.cellDataTypeDefinitions}
-      viewportDatasource={datasource}
-      rowModelType="viewport"
-      // With a regular table, the row IDs are just the row indices, so we don't need to specify getRowId
-      getRowId={isTable(table) ? undefined : getRowId}
       sideBar={sideBar}
     />
   );

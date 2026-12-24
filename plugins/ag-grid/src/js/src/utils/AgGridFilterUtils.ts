@@ -75,12 +75,66 @@ export class AgGridFilterUtils {
     gridApi: GridApi
   ): DhType.FilterCondition[] {
     // Not handling AdvancedFilterModel (gridApi.getAdvancedFilterModel()) yet
-    return this.parseFilterModelInternal(
+    return this.getFilterFromModel(
       dh,
       table,
       gridApi.getFilterModel(),
+      gridApi
+    );
+  }
+
+  /**
+   * Gets the Deephaven filter conditions for the given filter model, such as the
+   * one in a Server-Side Row Model request, respecting the column filter params
+   * from the GridApi such as `caseSensitive`.
+   * @param dh Deephaven API instance
+   * @param table Table to filter
+   * @param filterModel Filter model to parse
+   * @param gridApi GridApi to get the column definitions from
+   * @returns The equivalent Deephaven filter conditions
+   */
+  static getFilterFromModel(
+    dh: typeof DhType,
+    table: DhType.Table | DhType.TreeTable,
+    filterModel: FilterModel | AdvancedFilterModel | null,
+    gridApi: GridApi
+  ): DhType.FilterCondition[] {
+    return this.parseFilterModelInternal(
+      dh,
+      table,
+      filterModel,
       colId => gridApi.getColumnDef(colId)?.filterParams?.caseSensitive === true
     );
+  }
+
+  /**
+   * Gets a filter condition matching rows where the column equals a group value
+   * read from the table.
+   * @param dh Deephaven API instance
+   * @param column Column to filter
+   * @param value Value of the column, as returned by the Deephaven API
+   * @returns The filter condition
+   */
+  static getGroupValueFilter(
+    dh: typeof DhType,
+    column: DhType.Column,
+    value: unknown
+  ): DhType.FilterCondition {
+    if (value == null) {
+      return column.filter().isNull();
+    }
+    const filter = column.filter();
+    switch (typeof value) {
+      case 'string':
+        return filter.eq(dh.FilterValue.ofString(value));
+      case 'boolean':
+        return filter.eq(dh.FilterValue.ofBoolean(value));
+      case 'number':
+        return filter.eq(dh.FilterValue.ofNumber(value));
+      default:
+        // Long and date values are wrapped in a LongWrapper
+        return filter.eq(dh.FilterValue.ofNumber(value as DhType.LongWrapper));
+    }
   }
 
   private static parseFilterModelInternal(
