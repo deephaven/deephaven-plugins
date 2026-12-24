@@ -30,6 +30,8 @@ function makeTotals(partial: {
   operationMap?: Record<string, string[]>;
   operationOrder?: string[];
   showOnTop?: boolean;
+  compactLayout?: boolean;
+  labelStyle?: string;
 }): UITotalsTableConfig {
   return partial as unknown as UITotalsTableConfig;
 }
@@ -180,6 +182,25 @@ describe('seedAggregationSettings', () => {
     ).toEqual({
       aggregations: [agg('Sum', ['x'])],
       showOnTop: true,
+    });
+  });
+
+  it('keeps the compact totals options of the totals config', () => {
+    expect(
+      seedAggregationSettings(
+        null,
+        makeTotals({
+          operationMap: { x: ['Sum'], y: ['Avg'] },
+          operationOrder: ['Sum', 'Avg'],
+          compactLayout: true,
+          labelStyle: 'symbol',
+        })
+      )
+    ).toEqual({
+      aggregations: [agg('Sum', ['x']), agg('Avg', ['y'])],
+      showOnTop: false,
+      compactLayout: true,
+      labelStyle: 'symbol',
     });
   });
 

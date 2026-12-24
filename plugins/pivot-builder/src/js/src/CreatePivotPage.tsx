@@ -9,7 +9,6 @@ import {
 } from 'react';
 import {
   IrisGridModel,
-  type AggregationSettings,
   type IrisGridTableOptionsPageProps,
 } from '@deephaven/iris-grid';
 import { GLOBAL_SHORTCUTS } from '@deephaven/components';
@@ -17,6 +16,7 @@ import { useUndoRedo } from '@deephaven/react-hooks';
 import {
   isPivotBuilderIrisGridModel,
   PIVOT_BUILDER_ERROR,
+  type BuilderAggregationSettings,
   type PivotBuilderUiState,
   type PivotBuilderErrorDetail,
 } from './pivotBuilderModel';
@@ -219,7 +219,7 @@ export function CreatePivotPage({
     [update]
   );
   const setAggregationSettings = useCallback(
-    (next: AggregationSettings) => update({ aggregations: next }),
+    (next: BuilderAggregationSettings) => update({ aggregations: next }),
     [update]
   );
   const setAggregatesOn = useCallback(
