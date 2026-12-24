@@ -345,3 +345,45 @@ describe('CreatePivotPage reconcile — hasLiveColumn gating', () => {
     expect(cfg.ui?.rollupRowsOn).toBe(true);
   });
 });
+
+describe('CreatePivotPage compact totals', () => {
+  it('turns on compact totals rows and sets their labels from the Aggregate options menu', async () => {
+    const { model, applySpy } = makeModel(
+      [col('dept', STRING), col('price', DOUBLE)],
+      makeUi({
+        globalOn: true,
+        aggregations: aggSettings([agg('Sum', ['price'])]),
+      })
+    );
+    renderPage(model, 'ready');
+    const user = userEvent.setup();
+    const lastApplied = (): PivotBuilderConfig | undefined =>
+      applySpy.mock.calls.at(-1)?.[0];
+
+    await user.click(screen.getByRole('button', { name: 'Aggregate options' }));
+    // Labels only apply to compact rows
+    expect(
+      screen.getByRole('menuitem', { name: 'Label totals with symbols' })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Compact totals rows' })
+    );
+    await waitFor(() =>
+      expect(lastApplied()?.ui?.aggregations).toEqual(
+        expect.objectContaining({ compactLayout: true })
+      )
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Aggregate options' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Label totals with symbols' })
+    );
+    await waitFor(() =>
+      expect(lastApplied()?.ui?.aggregations).toEqual(
+        expect.objectContaining({ compactLayout: true, labelStyle: 'symbol' })
+      )
+    );
+    expect(lastApplied()?.pivot).toBeNull();
+    expect(lastApplied()?.rollup).toBeNull();
+  });
+});

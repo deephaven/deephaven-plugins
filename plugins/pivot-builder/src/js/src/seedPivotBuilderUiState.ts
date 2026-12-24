@@ -5,6 +5,7 @@ import type {
 import type { dh as DhType } from '@deephaven/jsapi-types';
 import {
   toPivotAggregations,
+  type BuilderAggregationSettings,
   type PivotAggregation,
   type PivotConfig,
   type PivotBuilderUiState,
@@ -43,7 +44,7 @@ export function aggregationsFromOpMap(
 export function seedAggregationSettings(
   rollup: DhType.RollupConfig | null,
   totals: UITotalsTableConfig | null
-): AggregationSettings {
+): BuilderAggregationSettings {
   const rollupAggs = (
     rollup as { aggregations?: Record<string, readonly string[]> } | null
   )?.aggregations;
@@ -76,7 +77,14 @@ export function seedAggregationSettings(
         selected: byOp.get(op) ?? [],
         invert: false,
       }));
-    return { aggregations, showOnTop: totals.showOnTop ?? false };
+    const { compactLayout, labelStyle } = totals as UITotalsTableConfig &
+      Pick<BuilderAggregationSettings, 'compactLayout' | 'labelStyle'>;
+    return {
+      aggregations,
+      showOnTop: totals.showOnTop ?? false,
+      ...(compactLayout === true ? { compactLayout } : {}),
+      ...(labelStyle != null ? { labelStyle } : {}),
+    };
   }
   return EMPTY_AGGREGATION_SETTINGS;
 }
@@ -164,7 +172,7 @@ export function seedPivotBuilderUiState({
     if (pivotIntent != null) return [...pivotIntent.rowKeys];
     return rollupIntent?.groupingColumns?.map((c: unknown) => String(c)) ?? [];
   };
-  const seedAggregations = (): AggregationSettings => {
+  const seedAggregations = (): BuilderAggregationSettings => {
     if (uiIntent != null) return uiIntent.aggregations;
     if (pivotIntent != null) {
       return {
