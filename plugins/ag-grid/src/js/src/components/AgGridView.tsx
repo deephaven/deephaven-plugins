@@ -262,6 +262,10 @@ function AgGridViewInternal({
       onFirstDataRendered={handleFirstDataRendered}
       onGridSizeChanged={handleGridSizeChanged}
       autoGroupColumnDef={autoGroupColumnDef}
+      // AG Grid only shows the pivot result columns set by the datasource in pivot mode.
+      // The viewport row model logs error #200 for this, as AG Grid's Pivot module only supports the
+      // client-side row model, but the pivot result columns still show.
+      pivotMode={isPivotTable(table)}
       columnDefs={colDefs}
       dataTypeDefinitions={formatter.cellDataTypeDefinitions}
       sideBar={sideBar}

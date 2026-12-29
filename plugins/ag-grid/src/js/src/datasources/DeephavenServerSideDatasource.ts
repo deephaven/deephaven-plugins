@@ -559,7 +559,10 @@ export class DeephavenServerSideDatasource
     listener: StoreListener
   ): ServerSideStore {
     const { dh } = this;
-    if (request.sortModel.length > 0 || request.filterModel != null) {
+    if (
+      request.sortModel.length > 0 ||
+      Object.keys(request.filterModel ?? {}).length > 0
+    ) {
       log.warn('Sorting and filtering pivot tables is not supported yet.');
     }
     return new ViewportStore(

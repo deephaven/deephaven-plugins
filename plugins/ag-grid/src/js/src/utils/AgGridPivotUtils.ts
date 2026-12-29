@@ -244,7 +244,8 @@ export function getPivotResultColumns(
     result.push({
       headerName: `${valueSource.name} Totals`,
       field: valueSource.name,
-      colId: valueSource.name,
+      // The value source already has a primary column with its name as the ID
+      colId: toValueKeyString('', valueSource.name),
       cellDataType: dataType,
       cellStyle: getCellStyleFunction(dataType),
     });
