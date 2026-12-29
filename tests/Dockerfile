@@ -16,13 +16,14 @@ RUN fc-list : family;
 # https://docs.docker.com/build/cache/
 COPY .nvmrc .
 
-# nvm needs to be run in a bash shell
-SHELL ["/bin/bash", "--login", "-c"]  
+# nvm needs to be run in a bash shell. pipefail so a failed download in a pipe fails the build.
+SHELL ["/bin/bash", "--login", "-o", "pipefail", "-c"]
 # The default `.bashrc` bails on the first line if not in interactive shell. 
 # We can just empty it so that the nvm install below will actually run when sourcing 
 # `.bashrc`  
 RUN echo "" > /root/.bashrc  
-RUN curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.3/install.sh | bash
+# Retry transient errors from raw.githubusercontent.com; -f so an HTTP error page is never piped into bash
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.3/install.sh | bash
 RUN source /root/.bashrc && nvm install
 
 # Now clobber the default node installed by the playwright
