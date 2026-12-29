@@ -69,3 +69,33 @@ To use the AG Grid [Viewport Row Model](https://www.ag-grid.com/javascript-data-
 ```python
 ag_result = AgGrid(_result, row_model="viewport")
 ```
+
+### Advanced Filter
+
+The [Advanced Filter](https://www.ag-grid.com/javascript-data-grid/filter-advanced/) is supported with the Server-Side Row Model. It replaces the column filters, so it is not enabled by default. When embedding the grid with the `AgGridView` component from `@deephaven/js-plugin-ag-grid`, enable it with `agGridProps`:
+
+```tsx
+<AgGridView table={table} agGridProps={{ enableAdvancedFilter: true }} />
+```
+
+### Pivot Row Selection
+
+With a Deephaven Enterprise pivot table, use `getPivotRowsFilter` to get the filters selecting the rows of the source table that make up the selected pivot rows. Apply them to a copy of the source table to show a ticking table of those rows:
+
+```tsx
+import { AgGridView, getPivotRowsFilter } from '@deephaven/js-plugin-ag-grid';
+
+<AgGridView
+  table={pivotTable}
+  agGridProps={{
+    onSelectionChanged: async ({ api }) => {
+      const rows = api.getSelectedRows();
+      if (rows.length === 0) return;
+      const filters = getPivotRowsFilter(dh, pivotTable, sourceTable, rows);
+      const selectedTable = await sourceTable.copy();
+      selectedTable.applyFilter(filters);
+      // Show selectedTable in another grid, and close it when it is no longer needed
+    },
+  }}
+/>;
+```

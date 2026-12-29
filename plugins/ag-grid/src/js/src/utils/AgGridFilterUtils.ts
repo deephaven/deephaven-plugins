@@ -1,6 +1,7 @@
 import type { dh as DhType } from '@deephaven/jsapi-types';
 import {
   type AdvancedFilterModel,
+  type ColumnAdvancedFilterModel,
   type DateFilterModel,
   type FilterModel,
   type GridApi,
@@ -74,7 +75,7 @@ export class AgGridFilterUtils {
     table: DhType.Table | DhType.TreeTable,
     gridApi: GridApi
   ): DhType.FilterCondition[] {
-    // Not handling AdvancedFilterModel (gridApi.getAdvancedFilterModel()) yet
+    // The Viewport Row Model this is used with does not support the Advanced Filter
     return this.getFilterFromModel(
       dh,
       table,
@@ -86,7 +87,8 @@ export class AgGridFilterUtils {
   /**
    * Gets the Deephaven filter conditions for the given filter model, such as the
    * one in a Server-Side Row Model request, respecting the column filter params
-   * from the GridApi such as `caseSensitive`.
+   * from the GridApi such as `caseSensitive`. The model is an AdvancedFilterModel
+   * when the grid has `enableAdvancedFilter` set.
    * @param dh Deephaven API instance
    * @param table Table to filter
    * @param filterModel Filter model to parse
@@ -147,6 +149,12 @@ export class AgGridFilterUtils {
       return [];
     }
 
+    if (this.isAdvancedFilterModel(filterModel)) {
+      return [
+        this.parseAdvancedFilterModel(dh, table, filterModel, isCaseSensitive),
+      ];
+    }
+
     return Object.entries(filterModel).map(([colId, model]) => {
       const column = table.findColumn(colId);
       const caseSensitive = isCaseSensitive(colId);
@@ -180,6 +188,103 @@ export class AgGridFilterUtils {
       }
       throw new Error(`Filter model ${model} is not supported`);
     });
+  }
+
+  /**
+   * Checks if a filter model is an AdvancedFilterModel, rather than a FilterModel mapping column IDs to their filters.
+   * @param model Filter model to check
+   * @returns True if the model is an AdvancedFilterModel
+   */
+  static isAdvancedFilterModel(
+    model: FilterModel | AdvancedFilterModel
+  ): model is AdvancedFilterModel {
+    // A FilterModel's values are objects, even for a column named `filterType`
+    return typeof model.filterType === 'string';
+  }
+
+  private static parseAdvancedFilterModel(
+    dh: typeof DhType,
+    table: DhType.Table | DhType.TreeTable,
+    model: AdvancedFilterModel,
+    isCaseSensitive: (colId: string) => boolean
+  ): DhType.FilterCondition {
+    if (model.filterType !== 'join') {
+      return this.parseAdvancedColumnFilter(
+        dh,
+        table.findColumn(model.colId),
+        model,
+        isCaseSensitive(model.colId)
+      );
+    }
+
+    if (model.conditions.length === 0) {
+      throw new Error('Advanced filter join has no conditions');
+    }
+    return model.conditions
+      .map(condition =>
+        this.parseAdvancedFilterModel(dh, table, condition, isCaseSensitive)
+      )
+      .reduce((prev, curr) => {
+        if (model.type === 'OR') {
+          return prev.or(curr);
+        }
+        if (model.type === 'AND') {
+          return prev.and(curr);
+        }
+        throw new Error(`Unknown advanced filter join type ${model.type}`);
+      });
+  }
+
+  private static parseAdvancedColumnFilter(
+    dh: typeof DhType,
+    column: DhType.Column,
+    model: ColumnAdvancedFilterModel,
+    caseSensitive: boolean
+  ): DhType.FilterCondition {
+    switch (model.filterType) {
+      case 'text':
+      case 'object':
+        return this.parseTextFilter(
+          dh,
+          column,
+          { filterType: 'text', type: model.type, filter: model.filter },
+          caseSensitive
+        );
+      case 'number':
+        return this.parseNumberFilter(dh, column, {
+          filterType: 'number',
+          type: model.type,
+          filter: model.filter,
+          filterTo: model.filterTo,
+        });
+      case 'date':
+      case 'dateString':
+      case 'dateTime':
+      case 'dateTimeString':
+        return this.parseDateFilter(dh, column, {
+          filterType: 'date',
+          type: model.type,
+          dateFrom: model.filter,
+          dateTo: model.filterTo,
+        });
+      case 'boolean':
+        switch (model.type) {
+          case 'true':
+            return column.filter().isTrue();
+          case 'false':
+            return column.filter().isFalse();
+          case 'blank':
+            return column.filter().isNull();
+          case 'notBlank':
+            return column.filter().isNull().not();
+          default:
+            throw new Error(`Unimplemented filter operation ${model.type}`);
+        }
+      default:
+        throw new Error(
+          `Advanced filter type ${model.filterType} is not supported`
+        );
+    }
   }
 
   static isCombinedSimpleModel<M extends ISimpleFilterModel>(
@@ -400,6 +505,10 @@ export class AgGridFilterUtils {
         return column.filter().lessThan(filterValue);
       case 'greaterThan':
         return column.filter().greaterThan(filterValue);
+      case 'lessThanOrEqual':
+        return column.filter().lessThanOrEqualTo(filterValue);
+      case 'greaterThanOrEqual':
+        return column.filter().greaterThanOrEqualTo(filterValue);
       case 'inRange': {
         if (model.dateTo == null) {
           throw new Error('Model does not have a dateTo value');

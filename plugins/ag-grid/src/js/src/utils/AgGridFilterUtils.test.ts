@@ -1,5 +1,6 @@
 import { type dh as DhType } from '@deephaven/jsapi-types';
 import {
+  type AdvancedFilterModel,
   type FilterModel,
   type GridApi,
   type TextFilterModel,
@@ -398,6 +399,168 @@ describe('AgGridFilterUtils', () => {
       expect(mockEq).toHaveBeenCalledWith('a');
       expect(mockEq).toHaveBeenCalledWith('b');
       expect(mockOr).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('getFilterFromModel with an AdvancedFilterModel', () => {
+    function parseAdvanced(
+      model: AdvancedFilterModel
+    ): DhType.FilterCondition[] {
+      return AgGridFilterUtils.getFilterFromModel(
+        mockDh as unknown as typeof DhType,
+        mockTable as unknown as DhType.Table,
+        model,
+        mockGridApi as unknown as GridApi
+      );
+    }
+
+    it('combines nested joins into a single filter condition', () => {
+      const mockAnd = jest.fn().mockReturnValue('and');
+      const mockOr = jest.fn().mockReturnValue('or');
+      const mockEq = jest.fn().mockReturnValue({ and: mockAnd, or: mockOr });
+      const mockGreaterThan = jest.fn().mockReturnValue('gt');
+      mockColumn.filter.mockReturnValue({
+        eq: mockEq,
+        greaterThan: mockGreaterThan,
+      });
+      mockDh.FilterValue.ofNumber.mockImplementation(value => value);
+      const model: AdvancedFilterModel = {
+        filterType: 'join',
+        type: 'OR',
+        conditions: [
+          { filterType: 'number', colId: 'a', type: 'equals', filter: 1 },
+          {
+            filterType: 'join',
+            type: 'AND',
+            conditions: [
+              { filterType: 'number', colId: 'b', type: 'equals', filter: 2 },
+              {
+                filterType: 'number',
+                colId: 'c',
+                type: 'greaterThan',
+                filter: 3,
+              },
+            ],
+          },
+        ],
+      };
+
+      expect(parseAdvanced(model)).toEqual(['or']);
+      expect(mockTable.findColumn.mock.calls).toEqual([['a'], ['b'], ['c']]);
+      expect(mockAnd).toHaveBeenCalledWith('gt');
+      expect(mockOr).toHaveBeenCalledWith('and');
+    });
+
+    it('throws for a join with no conditions', () => {
+      expect(() =>
+        parseAdvanced({ filterType: 'join', type: 'AND', conditions: [] })
+      ).toThrow();
+    });
+
+    it('uses the case sensitivity of the column for text conditions', () => {
+      const mockEq = jest.fn();
+      const mockEqIgnoreCase = jest.fn();
+      mockColumn.filter.mockReturnValue({
+        eq: mockEq,
+        eqIgnoreCase: mockEqIgnoreCase,
+      });
+      mockDh.FilterValue.ofString.mockImplementation(value => value);
+      const model: AdvancedFilterModel = {
+        filterType: 'text',
+        colId: 'a',
+        type: 'equals',
+        filter: 'Test',
+      };
+
+      parseAdvanced(model);
+      expect(mockEqIgnoreCase).toHaveBeenCalledWith('Test');
+
+      mockGridApi.getColumnDef.mockReturnValue({
+        filterParams: { caseSensitive: true },
+      });
+      parseAdvanced(model);
+      expect(mockGridApi.getColumnDef).toHaveBeenCalledWith('a');
+      expect(mockEq).toHaveBeenCalledWith('Test');
+    });
+
+    it('filters a number range with filterTo', () => {
+      const mockAnd = jest.fn();
+      const mockLessThan = jest.fn().mockReturnValue('lt');
+      mockColumn.filter.mockReturnValue({
+        greaterThan: jest.fn().mockReturnValue({ and: mockAnd }),
+        lessThan: mockLessThan,
+      });
+      mockDh.FilterValue.ofNumber.mockImplementation(value => value);
+
+      parseAdvanced({
+        filterType: 'number',
+        colId: 'a',
+        type: 'inRange',
+        filter: 1,
+        filterTo: 5,
+      });
+      expect(mockLessThan).toHaveBeenCalledWith(5);
+      expect(mockAnd).toHaveBeenCalledWith('lt');
+    });
+
+    it.each([
+      ['true', 'isTrue'],
+      ['false', 'isFalse'],
+      ['blank', 'isNull'],
+    ] as const)('filters boolean %s with %s', (type, method) => {
+      const mockMethod = jest.fn();
+      mockColumn.filter.mockReturnValue({ [method]: mockMethod });
+
+      parseAdvanced({ filterType: 'boolean', colId: 'a', type });
+      expect(mockMethod).toHaveBeenCalled();
+    });
+
+    it('filters a date string column with the date filter', () => {
+      const mockLessThanOrEqualTo = jest.fn();
+      mockColumn.filter.mockReturnValue({
+        lessThanOrEqualTo: mockLessThanOrEqualTo,
+      });
+      mockDh.DateWrapper.ofJsDate.mockReturnValue('date');
+      mockDh.FilterValue.ofNumber.mockImplementation(value => value);
+
+      parseAdvanced({
+        filterType: 'dateString',
+        colId: 'a',
+        type: 'lessThanOrEqual',
+        filter: '2024-01-02',
+      });
+      expect(mockLessThanOrEqualTo).toHaveBeenCalledWith('date');
+    });
+
+    it('throws for an unsupported filter type', () => {
+      expect(() =>
+        parseAdvanced({
+          filterType: 'set',
+          colId: 'a',
+          type: 'isAnyOf',
+          values: ['a'],
+        })
+      ).toThrow('not supported');
+    });
+  });
+
+  describe('isAdvancedFilterModel', () => {
+    it('detects an AdvancedFilterModel', () => {
+      expect(
+        AgGridFilterUtils.isAdvancedFilterModel({
+          filterType: 'join',
+          type: 'AND',
+          conditions: [],
+        })
+      ).toBe(true);
+    });
+
+    it('does not mistake a column named filterType for an AdvancedFilterModel', () => {
+      expect(
+        AgGridFilterUtils.isAdvancedFilterModel({
+          filterType: { filterType: 'text', type: 'equals', filter: 'a' },
+        })
+      ).toBe(false);
     });
   });
 

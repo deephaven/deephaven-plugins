@@ -1,12 +1,15 @@
 import type { dh as CorePlusDhType } from '@deephaven-enterprise/jsapi-coreplus-types';
+import type { dh as DhType } from '@deephaven/jsapi-types';
 import { TableUtils } from '@deephaven/jsapi-utils';
 import { type ColDef, type ColGroupDef } from 'ag-grid-community';
 import { assertNotNull } from '@deephaven/utils';
+import AgGridFilterUtils from './AgGridFilterUtils';
 import {
   type AgGridViewportRowData,
   getCellStyleFunction,
   type SingleRowData,
   TREE_NODE_KEY,
+  type TreeNode,
 } from './AgGridTableUtils';
 
 export type PivotColumnGroupContext = {
@@ -350,4 +353,75 @@ export function extractSnapshotRows(
   rows[snapshot.rows.totalCount] = extractTotalsRow(snapshot, table);
 
   return rows;
+}
+
+/**
+ * Get the keys of the row sources identifying a pivot row.
+ * @param table The pivot table the row is from.
+ * @param data Data of the pivot row in the grid.
+ * @returns The key of each row source level the row is grouped by, which may be null,
+ * or null for the grand totals row.
+ */
+export function getPivotRowKeys(
+  table: CorePlusDhType.coreplus.pivot.PivotTable,
+  data: SingleRowData
+): unknown[] | null {
+  const treeNode = data[TREE_NODE_KEY] as TreeNode | undefined;
+  if (treeNode == null) {
+    throw new Error('Data is not from a pivot row');
+  }
+  // The rows under the root start at depth 2, and the grand totals row has depth 0.
+  // Null keys are left out of the row data, so the depth tells how many levels the row has.
+  if (treeNode.depth < 2) {
+    return null;
+  }
+  return table.rowSources
+    .slice(0, treeNode.depth - 1)
+    .map(rowSource => data[rowSource.name] ?? null);
+}
+
+/**
+ * Get the filters selecting the rows of a pivot's source table that make up the given pivot rows,
+ * such as the selected rows from `gridApi.getSelectedRows()`. Apply them to a copy of the source
+ * table to get a ticking table of the constituent rows.
+ * @param dh Deephaven API instance
+ * @param pivotTable The pivot table the rows are from.
+ * @param sourceTable Table to filter, which has the row source columns of the pivot. Usually the
+ * table the pivot was created from.
+ * @param rows Data of the pivot rows in the grid. Must not be empty.
+ * @returns The filters to apply to the source table. These are just the pivot's own filters when
+ * the rows include the grand totals row, which is made up of every row.
+ */
+export function getPivotRowsFilter(
+  dh: typeof DhType,
+  pivotTable: CorePlusDhType.coreplus.pivot.PivotTable,
+  sourceTable: DhType.Table | DhType.TreeTable,
+  rows: readonly SingleRowData[]
+): DhType.FilterCondition[] {
+  if (rows.length === 0) {
+    throw new Error('No pivot rows to filter by');
+  }
+  const rowKeys = rows.map(data => getPivotRowKeys(pivotTable, data));
+  const rowFilters: DhType.FilterCondition[] = [];
+  for (let i = 0; i < rowKeys.length; i += 1) {
+    const keys = rowKeys[i];
+    if (keys == null) {
+      return [...pivotTable.filter];
+    }
+    rowFilters.push(
+      keys
+        .map((key, level) =>
+          AgGridFilterUtils.getGroupValueFilter(
+            dh,
+            sourceTable.findColumn(pivotTable.rowSources[level].name),
+            key
+          )
+        )
+        .reduce((prev, curr) => prev.and(curr))
+    );
+  }
+  return [
+    ...pivotTable.filter,
+    rowFilters.reduce((prev, curr) => prev.or(curr)),
+  ];
 }
