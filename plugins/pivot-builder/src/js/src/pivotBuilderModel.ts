@@ -509,17 +509,21 @@ export interface PivotConfig {
   aggregations: PivotAggregation[];
 }
 
-/** How aggregations are labelled in compact totals rows */
+/** How aggregations are labelled in compact totals rows. */
 export type TotalsLabelStyle = 'full' | 'symbol' | 'none';
 
 /**
- * `AggregationSettings` with the compact totals options. Newer
- * `@deephaven/iris-grid` releases add them to `AggregationSettings` itself and
- * read them in `IrisGridUtils.getModelTotalsConfig`; older hosts ignore them.
+ * `AggregationSettings` with the compact totals options.
+ * TODO: replace with `AggregationSettings` once `@deephaven/iris-grid`
+ * includes deephaven/web-client-ui#2898. Hosts without it ignore these fields.
  */
 export type BuilderAggregationSettings = AggregationSettings & {
-  /** Show different aggregations in the same totals row where they're on different columns */
+  /**
+   * Show different aggregations in the same totals row where they're on
+   * different columns.
+   */
   compactLayout?: boolean;
+  /** How aggregations are labelled in compact totals rows. */
   labelStyle?: TotalsLabelStyle;
 };
 

@@ -83,7 +83,7 @@ export function seedAggregationSettings(
       aggregations,
       showOnTop: totals.showOnTop ?? false,
       ...(compactLayout === true ? { compactLayout } : {}),
-      ...(labelStyle != null ? { labelStyle } : {}),
+      ...(labelStyle != null && labelStyle !== 'full' ? { labelStyle } : {}),
     };
   }
   return EMPTY_AGGREGATION_SETTINGS;

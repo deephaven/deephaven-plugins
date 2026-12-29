@@ -38,7 +38,7 @@ import OverflowMenu, {
 
 const { DndContext, DragOverlay } = DndKitCore;
 
-/** Label options for compact totals rows in the Aggregate values menu */
+/** Label options for compact totals rows in the Aggregate values menu. */
 const TOTALS_LABEL_ITEMS: readonly {
   key: string;
   label: string;
@@ -51,6 +51,17 @@ const TOTALS_LABEL_ITEMS: readonly {
     style: 'symbol',
   },
   { key: 'totalsLabelsNone', label: 'Hide totals labels', style: 'none' },
+];
+
+const TOTALS_LABEL_KEYS: readonly string[] = TOTALS_LABEL_ITEMS.map(
+  ({ key }) => key
+);
+
+/** Aggregate values menu items that only apply in aggregation-only mode. */
+const TOTALS_OPTION_KEYS: readonly string[] = [
+  'moveTotalsToTop',
+  'compactTotals',
+  ...TOTALS_LABEL_KEYS,
 ];
 
 /**
@@ -531,13 +542,14 @@ export function PivotConfigSection({
   const compactLayout = aggregationSettings.compactLayout === true;
   const labelStyle: TotalsLabelStyle = aggregationSettings.labelStyle ?? 'full';
 
-  // Items for the Aggregate values card overflow (⋮) menu. Shares the
-  // "Move totals to top" toggle with no other section; "Show hidden
+  // Items for the Aggregate values card overflow (⋮) menu. The totals
+  // toggles ("Move totals to top", "Compact totals rows") are followed by the
+  // totals labels group, which only applies to compact rows. "Show hidden
   // columns" and Undo/Redo live only in the global toolbar menu.
   const aggregateMenuSections = useMemo<OverflowMenuSection[]>(
     () => [
       {
-        key: 'moveTotalsToTop',
+        key: 'totalsToggles',
         items: [
           {
             key: 'moveTotalsToTop',
@@ -578,15 +590,11 @@ export function PivotConfigSection({
 
   // Totals options only apply in aggregation-only mode, so they're disabled
   // whenever a pivot or rollup is configured. Labels only apply to compact rows.
-  const aggregateMenuDisabledKeys = useMemo<string[]>(() => {
+  const aggregateMenuDisabledKeys = useMemo<readonly string[]>(() => {
     if (pivotActive || (rollupRowsOn && rollupRows.length > 0)) {
-      return [
-        'moveTotalsToTop',
-        'compactTotals',
-        ...TOTALS_LABEL_ITEMS.map(({ key }) => key),
-      ];
+      return TOTALS_OPTION_KEYS;
     }
-    return compactLayout ? [] : TOTALS_LABEL_ITEMS.map(({ key }) => key);
+    return compactLayout ? [] : TOTALS_LABEL_KEYS;
   }, [pivotActive, rollupRowsOn, rollupRows, compactLayout]);
 
   // Items for the global toolbar overflow (⋮) menu above the cards.
@@ -641,6 +649,7 @@ export function PivotConfigSection({
 
   const handleConfigMenuAction = useCallback(
     (key: string) => {
+      const labelItem = TOTALS_LABEL_ITEMS.find(item => item.key === key);
       if (key === 'undo') {
         onUndo();
       } else if (key === 'redo') {
@@ -659,10 +668,10 @@ export function PivotConfigSection({
           ...aggregationSettings,
           compactLayout: aggregationSettings.compactLayout !== true,
         });
-      } else if (TOTALS_LABEL_ITEMS.some(item => item.key === key)) {
+      } else if (labelItem != null) {
         onAggregationSettingsChange({
           ...aggregationSettings,
-          labelStyle: TOTALS_LABEL_ITEMS.find(item => item.key === key)?.style,
+          labelStyle: labelItem.style,
         });
       } else if (key === 'showHiddenColumns') {
         setShowHiddenColumns(prev => !prev);

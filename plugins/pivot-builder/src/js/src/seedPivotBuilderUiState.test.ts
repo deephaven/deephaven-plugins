@@ -204,6 +204,23 @@ describe('seedAggregationSettings', () => {
     });
   });
 
+  it('drops the default compact totals options of the totals config', () => {
+    expect(
+      seedAggregationSettings(
+        null,
+        makeTotals({
+          operationMap: { x: ['Sum'] },
+          operationOrder: ['Sum'],
+          compactLayout: false,
+          labelStyle: 'full',
+        })
+      )
+    ).toEqual({
+      aggregations: [agg('Sum', ['x'])],
+      showOnTop: false,
+    });
+  });
+
   it('de-duplicates repeated operations in operationOrder', () => {
     expect(
       seedAggregationSettings(
