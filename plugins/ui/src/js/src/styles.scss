@@ -123,6 +123,163 @@
   }
 }
 
+// Pending state while awaiting a server callback, delayed so fast callbacks don't flash.
+// A highlight travels around the border, or a bar slides underneath open elements (links, radios, checkboxes and
+// quiet elements) that have no border to draw on. Uses ::before since Spectrum uses ::after for the focus ring.
+$callback-pending-delay: 150ms;
+$callback-pending-duration: 1.2s;
+$callback-pending-color: color-mix(
+  in srgb,
+  var(--dh-color-fg) 50%,
+  transparent
+);
+$callback-pending-bar-height: 2px;
+
+@property --ui-callback-pending-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@mixin callback-pending-indicator {
+  content: '';
+  position: absolute;
+  // Above positioned children, like the field buttons in pickers
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+}
+
+@mixin callback-pending-ring {
+  @include callback-pending-indicator;
+
+  padding: var(--ring-width);
+  background: conic-gradient(
+    from var(--ui-callback-pending-angle),
+    transparent 0 60%,
+    $callback-pending-color 85%,
+    transparent 100%
+  );
+  // Only show the gradient in the border area
+  mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  mask-clip: content-box, border-box;
+  mask-composite: exclude;
+  animation:
+    ui-callback-pending-spin $callback-pending-duration linear
+      $callback-pending-delay infinite,
+    ui-callback-pending-show 0s $callback-pending-delay forwards;
+}
+
+@mixin callback-pending-bar {
+  @include callback-pending-indicator;
+
+  inset: auto 0 calc(-2 * #{$callback-pending-bar-height}) 0;
+  height: $callback-pending-bar-height;
+  border-radius: $callback-pending-bar-height;
+  background:
+    linear-gradient(90deg, transparent, $callback-pending-color, transparent)
+      no-repeat,
+    linear-gradient(
+      color-mix(in srgb, $callback-pending-color 20%, transparent) 0 0
+    );
+  background-size:
+    40% 100%,
+    100% 100%;
+  animation:
+    ui-callback-pending-slide $callback-pending-duration linear
+      $callback-pending-delay infinite,
+    ui-callback-pending-show 0s $callback-pending-delay forwards;
+}
+
+.ui-callback-pending {
+  cursor: progress;
+
+  // Buttons, links, radios and checkboxes draw on themselves
+  &:not(.ui-callback-pending-field) {
+    position: relative;
+
+    &:not(.ui-callback-pending-open)::before {
+      --ring-width: var(--spectrum-button-border-width, 2px);
+
+      @include callback-pending-ring;
+
+      inset: calc(-1 * var(--ring-width));
+      border-radius: inherit;
+    }
+
+    &.ui-callback-pending-open::before {
+      @include callback-pending-bar;
+    }
+
+    // Tables usually fill their panel, so draw inside the edge where the panel won't clip it, above the grid
+    &.ui-table-container::before {
+      inset: 0;
+      z-index: 10;
+      border-radius: 0;
+    }
+
+    // Checkboxes and radios can stretch to fill their container, so shrink them to keep the bar under the item
+    &.ui-callback-pending-open:is(
+        [class*='spectrum-Checkbox'],
+        [class*='spectrum-Radio']
+      ) {
+      width: fit-content;
+    }
+  }
+
+  // Fields draw around the input rather than the label
+  &.ui-callback-pending-field > [class*='spectrum-Field-field'] {
+    position: relative;
+  }
+
+  &.ui-callback-pending-field:not(.ui-callback-pending-open)
+    > [class*='spectrum-Field-field']::before {
+    --ring-width: var(--spectrum-alias-border-size-thin);
+
+    @include callback-pending-ring;
+
+    inset: 0;
+    border-radius: var(--spectrum-alias-border-radius-regular);
+  }
+
+  &.ui-callback-pending-field.ui-callback-pending-open
+    > [class*='spectrum-Field-field']::before {
+    @include callback-pending-bar;
+  }
+
+  // Radio and checkbox groups fill their container, so shrink them to their items to keep the bar under the items
+  &.ui-callback-pending-field.ui-callback-pending-open
+    > [class*='spectrum-FieldGroup-group'] {
+    width: fit-content;
+  }
+}
+
+@keyframes ui-callback-pending-spin {
+  to {
+    --ui-callback-pending-angle: 360deg;
+  }
+}
+
+@keyframes ui-callback-pending-slide {
+  from {
+    background-position:
+      -100% 0,
+      0 0;
+  }
+
+  to {
+    background-position:
+      200% 0,
+      0 0;
+  }
+}
+
+@keyframes ui-callback-pending-show {
+  to {
+    opacity: 1;
+  }
+}
+
 .ui-text-wrap-balance {
   text-wrap: balance;
 }

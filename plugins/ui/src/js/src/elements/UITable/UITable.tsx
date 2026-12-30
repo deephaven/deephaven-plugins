@@ -80,6 +80,10 @@ import type UITableModel from './UITableModel';
 import { makeUiTableModel } from './UITableModel';
 import { type UITableLayoutHints } from './JsTableProxy';
 import { useExportedObject } from '../hooks';
+import {
+  CALLBACK_PENDING_CLASS_NAME,
+  usePendingCallbacks,
+} from '../hooks/usePendingCallbacks';
 import WidgetErrorView from '../../widget/WidgetErrorView';
 
 const log = Log.module('@deephaven/js-plugin-ui/UITable');
@@ -205,13 +209,13 @@ function hydrateUITableQuickFilters(
 
 export function UITable({
   format_: formatProp = EMPTY_ARRAY as unknown as FormattingRule[],
-  onCellPress,
-  onCellDoublePress,
-  onColumnPress,
-  onColumnDoublePress,
-  onRowPress,
-  onRowDoublePress,
-  onSelectionChange,
+  onCellPress: propOnCellPress,
+  onCellDoublePress: propOnCellDoublePress,
+  onColumnPress: propOnColumnPress,
+  onColumnDoublePress: propOnColumnDoublePress,
+  onRowPress: propOnRowPress,
+  onRowDoublePress: propOnRowDoublePress,
+  onSelectionChange: propOnSelectionChange,
   onQuickFiltersChange,
   onSortsChange,
   defaultQuickFilters,
@@ -242,6 +246,16 @@ export function UITable({
   ...userStyleProps
 }: UITableProps): JSX.Element | null {
   const [throwError] = useThrowError();
+
+  // Show the pending state while handlers for the user's presses and selection run on the server
+  const { isPending, trackCallback } = usePendingCallbacks();
+  const onCellPress = trackCallback(propOnCellPress);
+  const onCellDoublePress = trackCallback(propOnCellDoublePress);
+  const onColumnPress = trackCallback(propOnColumnPress);
+  const onColumnDoublePress = trackCallback(propOnColumnDoublePress);
+  const onRowPress = trackCallback(propOnRowPress);
+  const onRowDoublePress = trackCallback(propOnRowDoublePress);
+  const onSelectionChange = trackCallback(propOnSelectionChange);
 
   // Margin looks wrong with ui.table, so we want to map margin to padding instead
   const {
@@ -884,7 +898,9 @@ export function UITable({
     <div
       // eslint-disable-next-line react/jsx-props-no-spreading
       {...styleProps}
-      className={classNames('ui-table-container', styleProps.className)}
+      className={classNames('ui-table-container', styleProps.className, {
+        [CALLBACK_PENDING_CLASS_NAME]: isPending,
+      })}
     >
       {error != null && <WidgetErrorView error={error} />}
       {error == null && !model && <LoadingOverlay isLoading={isLoading} />}

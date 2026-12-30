@@ -130,12 +130,9 @@ export function useOnChangeTimeCallback(
   callback?: SerializedTimeValueCallback
 ): DeserializedTimeValueCallback {
   return useCallback(
-    (value?: MappedTimeValue<TimeValue>) => {
-      if (callback == null) {
-        return;
-      }
-      callback(serializeTimeValue(value));
-    },
+    (value?: MappedTimeValue<TimeValue>) =>
+      // Return the server's promise so callers can wait for the change to be handled
+      callback?.(serializeTimeValue(value)),
     [callback]
   );
 }
