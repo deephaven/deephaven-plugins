@@ -1,20 +1,25 @@
 import { type AgGridReactProps } from 'ag-grid-react';
 import {
+  AdvancedFilterModule,
   AllCommunityModule,
   ColumnsToolPanelModule,
   GroupFilterModule,
   PivotModule,
   RowGroupingModule,
   RowGroupingPanelModule,
+  ServerSideRowModelApiModule,
   ServerSideRowModelModule,
   TreeDataModule,
   ViewportRowModelModule,
+  ViewSubscriptionModule,
 } from 'ag-grid-enterprise';
 
 // eslint-disable-next-line import/prefer-default-export
 export function getDefaultProps(): AgGridReactProps {
   return {
     modules: [
+      // Not enabled by default, set `enableAdvancedFilter` to use it with the Server-Side Row Model
+      AdvancedFilterModule,
       RowGroupingModule,
       RowGroupingPanelModule,
       GroupFilterModule,
@@ -23,6 +28,8 @@ export function getDefaultProps(): AgGridReactProps {
       ViewportRowModelModule,
       ColumnsToolPanelModule,
       ServerSideRowModelModule,
+      ServerSideRowModelApiModule,
+      ViewSubscriptionModule,
       AllCommunityModule,
     ],
     defaultColDef: {

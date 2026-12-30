@@ -56,9 +56,9 @@
     "@deephaven/plugin": "^1.30.0",
     "@deephaven/redux": "^1.29.0",
     "@deephaven/utils": "^1.29.0",
-    "ag-grid-community": "^35.0.0",
-    "ag-grid-enterprise": "^35.0.0",
-    "ag-grid-react": "^35.0.0",
+    "ag-grid-community": "^37.0.0",
+    "ag-grid-enterprise": "^37.0.0",
+    "ag-grid-react": "^37.0.0",
     "classnames": "^2.5.1",
     "lodash.throttle": "^4.1.1",
     "react-redux": "^7.x"

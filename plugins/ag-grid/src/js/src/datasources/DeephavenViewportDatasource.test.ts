@@ -175,4 +175,99 @@ describe('DeephavenViewportDatasource', () => {
       expect(lastRow).toBeGreaterThanOrEqual(firstRow);
     });
   });
+
+  it('stops listening to the table but does not close it when destroyed', () => {
+    datasource.destroy();
+
+    expect(table.removeEventListener).toHaveBeenCalledWith(
+      'updated',
+      expect.any(Function)
+    );
+    expect(table.removeEventListener).toHaveBeenCalledWith(
+      'disconnect',
+      expect.any(Function)
+    );
+    expect(table.close).not.toHaveBeenCalled();
+  });
+
+  it('closes the viewport of the table when destroyed', async () => {
+    const subscription = { close: jest.fn() };
+    table.setViewport.mockReturnValue(subscription);
+    datasource.setViewportRange(0, 49);
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+
+    datasource.destroy();
+
+    expect(subscription.close).toHaveBeenCalled();
+    expect(table.close).not.toHaveBeenCalled();
+  });
+
+  it('does not run queued operations after it is destroyed', async () => {
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+    table.setViewport.mockClear();
+
+    datasource.setViewportRange(0, 49);
+    datasource.destroy();
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(table.setViewport).not.toHaveBeenCalled();
+    expect(gridApi.removeEventListener).toHaveBeenCalledWith(
+      'filterChanged',
+      expect.any(Function)
+    );
+  });
+
+  it('closes a rollup that finishes after it is destroyed', async () => {
+    const treeTable = createMockTable();
+    let resolveRollup: (value: unknown) => void = () => undefined;
+    const rollupTable = {
+      ...createMockTable(),
+      rollup: jest.fn(
+        () =>
+          new Promise(resolve => {
+            resolveRollup = resolve;
+          })
+      ),
+    };
+    const rollupDh = {
+      ...dh,
+      RollupConfig: jest.fn(),
+      AggregationOperation: {},
+    } as unknown as typeof DhType;
+    gridApi.getRowGroupColumns = jest
+      .fn()
+      .mockReturnValue([{ getId: () => 'X' }]);
+    const rollupDatasource = new DeephavenViewportDatasource(
+      rollupDh,
+      rollupTable as unknown as DhType.Table
+    );
+    rollupDatasource.init(params);
+    rollupDatasource.setGridApi(gridApi as unknown as GridApi);
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+    expect(rollupTable.rollup).toHaveBeenCalled();
+    rollupTable.setViewport.mockClear();
+    rollupTable.applyFilter.mockClear();
+    rollupTable.applySort.mockClear();
+
+    rollupDatasource.destroy();
+    resolveRollup(treeTable);
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(treeTable.close).toHaveBeenCalled();
+    expect(treeTable.setViewport).not.toHaveBeenCalled();
+    expect(treeTable.addEventListener).not.toHaveBeenCalled();
+    expect(rollupTable.setViewport).not.toHaveBeenCalled();
+    expect(rollupTable.applyFilter).not.toHaveBeenCalled();
+    expect(rollupTable.applySort).not.toHaveBeenCalled();
+  });
 });

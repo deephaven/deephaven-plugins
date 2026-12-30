@@ -57,3 +57,51 @@ ag_result = AgGrid(
     column_defs={"Strings": {"filterParams": {"caseSensitive": True}}},
 )
 ```
+
+### Row Model
+
+By default, the grid uses the AG Grid [Server-Side Row Model](https://www.ag-grid.com/javascript-data-grid/server-side-model/). It loads blocks of rows as you scroll, and uses a [View Subscription](https://www.ag-grid.com/javascript-data-grid/server-side-model-updating-view-subscription/) to stream updates only for the rows in view.
+
+With a table, drag columns to **Row Groups** and **Values** in the **Columns** side panel to group and aggregate rows on the server. Each group level is a totals table of the filtered table, grouped by the next group column. Rollup and tree tables are already grouped by the server, so their rows are shown in a tree instead.
+
+To use the AG Grid [Viewport Row Model](https://www.ag-grid.com/javascript-data-grid/viewport/) instead, pass `row_model="viewport"`:
+
+```python
+ag_result = AgGrid(_result, row_model="viewport")
+```
+
+#### Row Selection
+
+Ungrouped table rows and rollup or tree table rows have no stable key, so their row IDs are their position in the table. If rows are added or removed above a selected row, or a node above it is expanded or collapsed, the selection stays at the same position and now shows a different record. Group rows and pivot rows are keyed by their group values, so their selection follows the record.
+
+### Advanced Filter
+
+The [Advanced Filter](https://www.ag-grid.com/javascript-data-grid/filter-advanced/) is supported with the Server-Side Row Model. It replaces the column filters, so it is not enabled by default. When embedding the grid with the `AgGridView` component from `@deephaven/js-plugin-ag-grid`, enable it with `agGridProps`:
+
+```tsx
+<AgGridView table={table} agGridProps={{ enableAdvancedFilter: true }} />
+```
+
+### Pivot Row Selection
+
+With a Deephaven Enterprise pivot table, use `getPivotRowsFilter` to get the filters selecting the rows of the source table that make up the selected pivot rows. Apply them to a copy of the source table to show a ticking table of those rows:
+
+```tsx
+import { AgGridView, getPivotRowsFilter } from '@deephaven/js-plugin-ag-grid';
+
+<AgGridView
+  table={pivotTable}
+  agGridProps={{
+    onSelectionChanged: async ({ api }) => {
+      const rows = api.getSelectedRows();
+      if (rows.length === 0) return;
+      const filters = getPivotRowsFilter(dh, pivotTable, sourceTable, rows);
+      const selectedTable = await sourceTable.copy();
+      selectedTable.applyFilter(filters);
+      // Show selectedTable in another grid, and close it when it is no longer needed
+    },
+  }}
+/>;
+```
+
+`getPivotRowsFilter` throws if a row source column has a type that can't be filtered by value, such as `LocalDate` or `LocalTime`.

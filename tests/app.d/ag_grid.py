@@ -45,3 +45,10 @@ ag_case_sensitive = AgGrid(
     mixed_case_table,
     column_defs={"Fruit": {"filterParams": {"caseSensitive": True}}},
 )
+
+ag_random_viewport = AgGrid(
+    empty_table(100).update(["X=i", "Y=i*i", "Sin=Math.sin(i)"]),
+    row_model="viewport",
+)
+
+ag_grouping = AgGrid(empty_table(100).update(["Sym=`S` + (i % 3)", "Val=i"]))

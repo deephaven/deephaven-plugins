@@ -1,4 +1,5 @@
 import type { dh as CorePlusDhType } from '@deephaven-enterprise/jsapi-coreplus-types';
+import type { dh as DhType } from '@deephaven/jsapi-types';
 import { TestUtils } from '@deephaven/test-utils';
 import {
   extractSnapshotRow,
@@ -6,6 +7,8 @@ import {
   findRowIndex,
   getHeaderName,
   getPivotResultColumns,
+  getPivotRowKeys,
+  getPivotRowsFilter,
   makeColumnValuesColDef,
   getRowGroupKeys,
   isPivotColumnGroupContext,
@@ -251,14 +254,14 @@ describe('getPivotResultColumns', () => {
       {
         headerName: 'V1 Totals',
         field: 'V1',
-        colId: 'V1',
+        colId: '/V1',
         cellDataType: 'int',
         cellStyle: AgGridFormatter.styleForNumberCell,
       },
       {
         headerName: 'V2 Totals',
         field: 'V2',
-        colId: 'V2',
+        colId: '/V2',
         cellDataType: 'string',
         cellStyle: undefined,
       },
@@ -309,14 +312,14 @@ describe('getPivotResultColumns', () => {
       {
         headerName: 'V1 Totals',
         field: 'V1',
-        colId: 'V1',
+        colId: '/V1',
         cellDataType: 'int',
         cellStyle: AgGridFormatter.styleForNumberCell,
       },
       {
         headerName: 'V2 Totals',
         field: 'V2',
-        colId: 'V2',
+        colId: '/V2',
         cellDataType: 'string',
         cellStyle: undefined,
       },
@@ -365,14 +368,14 @@ describe('getPivotResultColumns', () => {
       {
         headerName: 'V1 Totals',
         field: 'V1',
-        colId: 'V1',
+        colId: '/V1',
         cellDataType: 'int',
         cellStyle: AgGridFormatter.styleForNumberCell,
       },
       {
         headerName: 'V2 Totals',
         field: 'V2',
-        colId: 'V2',
+        colId: '/V2',
         cellDataType: 'string',
         cellStyle: undefined,
       },
@@ -488,14 +491,14 @@ describe('getPivotResultColumns', () => {
       {
         headerName: 'V1 Totals',
         field: 'V1',
-        colId: 'V1',
+        colId: '/V1',
         cellDataType: 'int',
         cellStyle: AgGridFormatter.styleForNumberCell,
       },
       {
         headerName: 'V2 Totals',
         field: 'V2',
-        colId: 'V2',
+        colId: '/V2',
         cellDataType: 'string',
         cellStyle: undefined,
       },
@@ -642,6 +645,112 @@ describe('extractTotalsRow', () => {
         index: 1000,
         isExpanded: false,
       },
+    });
+  });
+});
+
+describe('pivot row selection', () => {
+  type MockCondition = { text: string } & Record<
+    'and' | 'or',
+    (other: MockCondition) => MockCondition
+  >;
+
+  function makeCondition(text: string): MockCondition {
+    return {
+      text,
+      and: other => makeCondition(`(${text} && ${other.text})`),
+      or: other => makeCondition(`(${text} || ${other.text})`),
+    };
+  }
+
+  const mockDh = {
+    FilterValue: {
+      ofString: (value: string) => `"${value}"`,
+      ofNumber: (value: number) => `${value}`,
+    },
+  } as unknown as typeof DhType;
+
+  const sourceTable = TestUtils.createMockProxy<DhType.Table>({
+    findColumn: jest.fn((name: string) => ({
+      filter: () => ({
+        eq: (value: string) => makeCondition(`${name}==${value}`),
+        isNull: () => makeCondition(`${name}==null`),
+      }),
+    })) as unknown as DhType.Table['findColumn'],
+  });
+
+  const pivotFilter = makeCondition('pivotFilter');
+
+  const pivotTable =
+    TestUtils.createMockProxy<CorePlusDhType.coreplus.pivot.PivotTable>({
+      rowSources: ['K1', 'K2', 'K3'].map(name =>
+        TestUtils.createMockProxy<CorePlusDhType.coreplus.pivot.PivotSource>({
+          name,
+        })
+      ),
+      filter: [pivotFilter as unknown as DhType.FilterCondition],
+    });
+
+  /** Make the data of a pivot row the way extractSnapshotRow does, leaving out null keys */
+  function makeRow(depth: number, data: Record<string, unknown> = {}) {
+    return {
+      ...data,
+      [TREE_NODE_KEY]: {
+        depth,
+        hasChildren: false,
+        index: 0,
+        isExpanded: false,
+      },
+    };
+  }
+
+  function getFilterText(rows: ReturnType<typeof makeRow>[]): string[] {
+    return getPivotRowsFilter(mockDh, pivotTable, sourceTable, rows).map(
+      condition => (condition as unknown as MockCondition).text
+    );
+  }
+
+  describe('getPivotRowKeys', () => {
+    it.each([
+      [makeRow(2, { K1: 'A' }), ['A']],
+      [makeRow(3, { K1: 'A', K2: 5 }), ['A', 5]],
+      [makeRow(3, { K2: 'X' }), [null, 'X']],
+      [makeRow(4), [null, null, null]],
+    ])('gets the keys of %o', (data, expected) => {
+      expect(getPivotRowKeys(pivotTable, data)).toEqual(expected);
+    });
+
+    it('returns null for the grand totals row', () => {
+      expect(getPivotRowKeys(pivotTable, makeRow(0))).toBeNull();
+    });
+
+    it('throws for data without a tree node', () => {
+      expect(() => getPivotRowKeys(pivotTable, { K1: 'A' })).toThrow();
+    });
+  });
+
+  describe('getPivotRowsFilter', () => {
+    it('matches every key of a row, using isNull for null keys', () => {
+      expect(getFilterText([makeRow(3, { K2: 'X' })])).toEqual([
+        'pivotFilter',
+        '(K1==null && K2=="X")',
+      ]);
+    });
+
+    it('matches any of the rows', () => {
+      expect(
+        getFilterText([makeRow(2, { K1: 'A' }), makeRow(3, { K1: 'B', K2: 1 })])
+      ).toEqual(['pivotFilter', '(K1=="A" || (K1=="B" && K2==1))']);
+    });
+
+    it('only keeps the pivot filters when the grand totals row is included', () => {
+      expect(getFilterText([makeRow(2, { K1: 'A' }), makeRow(0)])).toEqual([
+        'pivotFilter',
+      ]);
+    });
+
+    it('throws when there are no rows', () => {
+      expect(() => getFilterText([])).toThrow();
     });
   });
 });
