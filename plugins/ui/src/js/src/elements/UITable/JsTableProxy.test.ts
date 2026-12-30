@@ -24,4 +24,48 @@ describe('JsTableProxy', () => {
     proxySubscription.close();
     expect(close.mock.contexts[0]).toBe(subscription);
   });
+
+  it('runs table methods and getters against the real table', () => {
+    class MockTable {
+      columns = [];
+
+      customColumns = [];
+
+      getThis(): unknown {
+        return this;
+      }
+
+      get self(): unknown {
+        return this;
+      }
+    }
+    const table = new MockTable();
+    const proxy = new JsTableProxy({
+      table: table as unknown as dh.Table,
+      layoutHints: {},
+      onClose: jest.fn(),
+    }) as unknown as MockTable;
+
+    expect(proxy.getThis()).toBe(table);
+    expect(proxy.getThis).toBe(proxy.getThis);
+    expect(proxy.self).toBe(table);
+  });
+
+  it('uses methods replaced on the table', () => {
+    const table = {
+      columns: [],
+      customColumns: [],
+      findColumn: jest.fn(),
+    };
+    const proxy = new JsTableProxy({
+      table: table as unknown as dh.Table,
+      layoutHints: {},
+      onClose: jest.fn(),
+    });
+    proxy.findColumn('A');
+    const findColumn = jest.fn();
+    table.findColumn = findColumn;
+    proxy.findColumn('B');
+    expect(findColumn).toHaveBeenCalledWith('B');
+  });
 });

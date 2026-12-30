@@ -21,7 +21,7 @@ import {
   type SortDirection,
   type SortDescriptor,
 } from '@deephaven/jsapi-utils';
-import { vsRemove } from '@deephaven/icons';
+import { dhFilterFilled, vsFilter, vsRemove } from '@deephaven/icons';
 import { assertNotNull, copyToClipboard } from '@deephaven/utils';
 import { getColumnSourceHeaderFromGridPoint } from './PivotMouseHandlerUtils';
 import { isPivotColumnHeaderGroup } from './PivotColumnHeaderGroup';
@@ -357,7 +357,7 @@ class PivotContextMenuHandler extends GridMouseHandler {
     const actions: ContextAction[] = [];
 
     const theme = irisGrid.getTheme();
-    const { filterBarActiveColor } = theme;
+    const { filterBarActiveColor, filterIconColor } = theme;
 
     actions.push({
       title: 'Quick Filters',
@@ -368,6 +368,18 @@ class PivotContextMenuHandler extends GridMouseHandler {
       shortcut: SHORTCUTS.TABLE.TOGGLE_QUICK_FILTER,
       action: () => {
         irisGrid.toggleFilterBar(sourceIndex);
+      },
+      disabled: !model.isFilterable(sourceIndex),
+    });
+
+    actions.push({
+      title: 'Advanced Filters',
+      icon: advancedFilters.get(sourceIndex) ? dhFilterFilled : vsFilter,
+      iconColor: filterIconColor,
+      group: IrisGridContextMenuHandler.GROUP_FILTER,
+      order: 20,
+      action: () => {
+        irisGrid.handleAdvancedMenuOpened(sourceIndex);
       },
       disabled: !model.isFilterable(sourceIndex),
     });

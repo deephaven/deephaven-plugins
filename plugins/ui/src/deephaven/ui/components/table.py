@@ -1,8 +1,7 @@
 from __future__ import annotations
-from collections import UserDict
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Literal, Any, Callable, Mapping, NoReturn, Union
+from typing import Literal, Any, Callable, Mapping, NoReturn, Union, cast, overload
 import logging
 from deephaven.table import Table, RollupTable, TreeTable
 from ..elements import Element, resolve
@@ -14,13 +13,15 @@ from ..types import (
     ColumnGroup,
     ColumnName,
     ColumnPressCallback,
+    ContextMenuActionParams,
+    ContextMenuItem,
     QuickFilterExpression,
     RowPressCallback,
     ResolvableContextMenuItem,
     SelectionChangeCallback,
     TableLike,
 )
-from .._internal import dict_to_react_props, validate_key, wrap_callable
+from .._internal import LazyDict, dict_to_react_props, validate_key, wrap_callable
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,8 @@ TableSortMapping = Mapping[str, Any]
 TableSortLike = Union[ColumnName, TableSort, TableSortMapping]
 QuickFiltersChangeCallback = Callable[[dict[ColumnName, QuickFilterExpression]], None]
 SortsChangeCallback = Callable[[list[TableSortMapping]], None]
+# Context menu data as sent by the client, before _add_selected_rows enriches it.
+_RawContextMenuData = Mapping[str, Any]
 
 
 @dataclass
@@ -455,50 +458,16 @@ def _resolve_keyed_selection(
     return _snapshot_selection(filtered)
 
 
-class _ContextMenuData(UserDict[str, Any]):
-    """Callback data whose ``selected_rows`` Table is resolved on first access.
-
-    Resolving a selection slices/filters and snapshots the table, and is subject to
-    ``_MAX_SELECTED_ROWS``. Most callbacks never look at the selection, so doing that
-    work eagerly would both waste time and reject large selections for actions that
-    do not care about them.
-
-    Based on ``UserDict`` rather than ``dict`` so every lookup (``get``, ``pop``,
-    ``values``, ``copy``...) goes through ``__getitem__`` and resolves lazily.
-
-    Note ``keys()``, ``items()`` and iteration only include ``selected_rows`` once it
-    has been accessed, since listing it would force the resolution this class exists
-    to avoid.
-    """
-
-    def __init__(
-        self, data: dict[str, Any] | None = None, resolver: Any = None
-    ) -> None:
-        # Optional because UserDict operators such as `|` rebuild with one argument.
-        self._resolver = resolver
-        super().__init__(data)
-
-    def __getitem__(self, key: str) -> Any:
-        if (
-            key == "selected_rows"
-            and key not in self.data
-            and self._resolver is not None
-        ):
-            self.data[key] = self._resolver()
-        return super().__getitem__(key)
-
-    def __contains__(self, key: object) -> bool:
-        return key in self.data or (
-            key == "selected_rows" and self._resolver is not None
-        )
-
-
-def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> _ContextMenuData:
+def _add_selected_rows(
+    data: _RawContextMenuData, tbl: TableLike | UriElement
+) -> ContextMenuActionParams:
     """Enrich a context menu callback data dict with a ``selected_rows`` Table.
 
     Pops the internal ``_table``, ``_visible_columns``, ``selected_ranges`` and
     ``selected_keys`` entries from *data* and exposes the selection as
-    ``data["selected_rows"]``, resolved lazily on first access.
+    ``data["selected_rows"]``, resolved lazily on first access. Resolving slices or
+    filters and snapshots the table and is subject to ``_MAX_SELECTED_ROWS``; most
+    actions never read the selection, so they skip that work and the size guard.
 
     Keyed tables (created with ``with_keys``) send ``selected_keys`` and are matched
     by value; all other tables send ``selected_ranges`` and are matched by position.
@@ -554,13 +523,32 @@ def _add_selected_rows(data: dict, tbl: TableLike | UriElement) -> _ContextMenuD
         # Apply column order/visibility to match what the user sees.
         return selected_rows.view(visible_columns) if visible_columns else selected_rows
 
-    return _ContextMenuData(data, resolve)
+    # This cast is necessary because type checkers do not accept a dict subclass
+    # as a TypedDict.
+    return cast(ContextMenuActionParams, LazyDict(data, {"selected_rows": resolve}))
+
+
+# ResolvableContextMenuItem is a union of static items and generators, so pyright
+# cannot verify that wrapped_generator returns only static items. This overload
+# lets pyright match a static item argument to a static item return.
+@overload
+def _wrap_context_menu_item(
+    item: ContextMenuItem, tbl: TableLike | UriElement
+) -> ContextMenuItem:
+    ...
+
+
+@overload
+def _wrap_context_menu_item(
+    item: ResolvableContextMenuItem, tbl: TableLike | UriElement
+) -> ResolvableContextMenuItem:
+    ...
 
 
 def _wrap_context_menu_item(
     item: ResolvableContextMenuItem,
     tbl: TableLike | UriElement,
-) -> Any:
+) -> ResolvableContextMenuItem:
     """Wrap a context menu item so its callbacks receive ``selected_rows`` instead of raw ``selected_ranges``.
 
     Handles all three item shapes:
@@ -580,21 +568,26 @@ def _wrap_context_menu_item(
     Returns:
         A wrapped version of *item* with the same shape.
     """
-    if callable(item) and not isinstance(item, dict):
+    if callable(item):
 
-        def wrapped_generator(data: Any, _item: Any = item) -> Any:
-            result = _item(_add_selected_rows(data, tbl))
+        def wrapped_generator(
+            data: _RawContextMenuData,
+        ) -> ContextMenuItem | list[ContextMenuItem] | None:
+            result = item(_add_selected_rows(data, tbl))
             if isinstance(result, list):
                 return [_wrap_context_menu_item(r, tbl) for r in result]
             return _wrap_context_menu_item(result, tbl) if result is not None else None
 
         return wrapped_generator
     elif isinstance(item, dict):
-        wrapped = dict(item)
+        wrapped = item.copy()
         if "action" in wrapped and callable(wrapped["action"]):
-            wrapped["action"] = lambda data, _a=wrapped["action"]: _a(
-                _add_selected_rows(data, tbl)
-            )
+            action = wrapped["action"]
+
+            def wrapped_action(data: _RawContextMenuData) -> None:
+                action(_add_selected_rows(data, tbl))
+
+            wrapped["action"] = wrapped_action
         if "actions" in wrapped and isinstance(wrapped["actions"], list):
             wrapped["actions"] = [
                 _wrap_context_menu_item(a, tbl) for a in wrapped["actions"]
@@ -671,12 +664,64 @@ def _normalize_table_sorts(
     return normalized
 
 
+def _normalize_key_columns(
+    tbl: TableLike | UriElement,
+    with_keys: ColumnName | list[ColumnName] | None,
+    with_unique_keys: ColumnName | list[ColumnName] | None,
+) -> list[ColumnName] | None:
+    """Validate the ``with_keys`` / ``with_unique_keys`` arguments of ``ui.table``.
+
+    Args:
+        tbl: The table passed to ``ui.table``.
+        with_keys: The key columns, or None.
+        with_unique_keys: The unique key columns, or None.
+
+    Returns:
+        The key columns as a list, or None if neither argument is given.
+
+    Raises:
+        ValueError: If both arguments are given, no columns are given, the table is a
+            rollup or tree table, or a column is not in the table.
+    """
+    if with_keys is None and with_unique_keys is None:
+        return None
+    if with_keys is not None and with_unique_keys is not None:
+        raise ValueError(
+            "ui.table accepts only one of with_keys or with_unique_keys, not both."
+        )
+    arg_name = "with_keys" if with_keys is not None else "with_unique_keys"
+    if isinstance(tbl, (RollupTable, TreeTable)):
+        raise ValueError(
+            f"ui.table {arg_name} is not supported for rollup or tree tables."
+        )
+    cols = cast(
+        Union[ColumnName, list[ColumnName]],
+        with_keys if with_keys is not None else with_unique_keys,
+    )
+    key_columns = [cols] if isinstance(cols, str) else list(cols)
+    if len(key_columns) == 0:
+        raise ValueError(f"ui.table {arg_name} requires at least one column.")
+    if isinstance(tbl, Table):
+        names = {col.name for col in tbl.columns}
+        missing = [col for col in key_columns if col not in names]
+        if missing:
+            raise ValueError(
+                f"ui.table {arg_name} columns not found in table: {', '.join(missing)}"
+            )
+    return key_columns
+
+
 class table(Element):
     """
     Customization to how a table is displayed, how it behaves, and listen to UI events.
 
     Args:
         table: The table to wrap. May be a UriElement or URI string.
+        with_keys: Key columns that identify rows to enable key-based selection.
+            Overrides any key columns already set on the table, which is unchanged.
+            Not supported for rollup or tree tables.
+        with_unique_keys: Like `with_keys`, but also declares that each key identifies at
+            most one row. Cannot be combined with `with_keys`.
         format_: A formatting rule or list of formatting rules for the table.
         on_row_press: The callback function to run when a row is clicked.
             The callback is invoked with the visible row data provided in a dictionary where the
@@ -802,6 +847,8 @@ class table(Element):
         self,
         table: TableLike | UriElement | str,
         *,
+        with_keys: ColumnName | list[ColumnName] | None = None,
+        with_unique_keys: ColumnName | list[ColumnName] | None = None,
         format_: TableFormat | list[TableFormat] | None = None,
         on_row_press: RowPressCallback | None = None,
         on_row_double_press: RowPressCallback | None = None,
@@ -893,6 +940,15 @@ class table(Element):
             props["sorts"] = _normalize_table_sorts(sorts)
 
         props["table"] = resolve(table) if isinstance(table, str) else table
+        # The client applies the keys to its model; the server-side table is unchanged.
+        del props["with_keys"]
+        del props["with_unique_keys"]
+        key_columns = _normalize_key_columns(
+            props["table"], with_keys, with_unique_keys
+        )
+        if key_columns is not None:
+            props["key_columns"] = key_columns
+            props["unique_keys"] = with_unique_keys is not None
         props["on_cell_press"] = _wrap_callback(on_cell_press, _convert_cell_data)
         props["on_cell_double_press"] = _wrap_callback(
             on_cell_double_press, _convert_cell_data

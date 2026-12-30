@@ -5,6 +5,7 @@ import {
   HEATMAP_MIN_SUFFIX,
   HEATMAP_MAX_SUFFIX,
 } from './UITableUtils';
+import { createForwardingProxy } from '../utils/ProxyUtils';
 
 export interface UITableLayoutHints {
   frontColumns?: string[];
@@ -101,53 +102,15 @@ class JsBaseTableProxy<T extends ProxyableTable, R> {
       areSavedLayoutsAllowed: false,
     };
 
+    // Class members run against the target, so their internal accesses skip
+    // the trap; use `this.table` to reach the underlying table. Table methods
+    // are bound to the real table, since the JS API tracks some objects by
+    // identity.
     // eslint-disable-next-line no-constructor-return
-    return new Proxy(this, {
-      // We want to use any properties on the proxy model if defined
-      // If not, then proxy to the underlying model
-      get(target, prop, receiver) {
-        // Walk the prototype chain so getters defined on subclasses or this
-        // base class are found.
-        let proto = Object.getPrototypeOf(target);
-        while (proto != null && proto !== Object.prototype) {
-          const descriptor = Object.getOwnPropertyDescriptor(proto, prop);
-          if (descriptor?.get != null) {
-            return Reflect.get(target, prop, receiver);
-          }
-          if (descriptor != null && typeof descriptor.value === 'function') {
-            return descriptor.value.bind(target);
-          }
-          proto = Object.getPrototypeOf(proto);
-        }
-
-        // Does this instance implement the property
-        if (Object.prototype.hasOwnProperty.call(target, prop)) {
-          return Reflect.get(target, prop, receiver);
-        }
-
-        const value = Reflect.get(target.table, prop, receiver);
-        if (typeof value === 'function') {
-          return value.bind(target.table);
-        }
-        return value;
-      },
-      set(target, prop, value) {
-        // Walk the prototype chain looking for a setter.
-        let proto = Object.getPrototypeOf(target);
-        while (proto != null && proto !== Object.prototype) {
-          const descriptor = Object.getOwnPropertyDescriptor(proto, prop);
-          if (descriptor?.set != null) {
-            return Reflect.set(target, prop, value);
-          }
-          proto = Object.getPrototypeOf(proto);
-        }
-
-        if (Object.prototype.hasOwnProperty.call(target, prop)) {
-          return Reflect.set(target, prop, value);
-        }
-
-        return Reflect.set(target.table, prop, value, target.table);
-      },
+    return createForwardingProxy(this, {
+      getInner: target => target.table,
+      bindTarget: true,
+      forwardedThis: 'inner',
     });
   }
 

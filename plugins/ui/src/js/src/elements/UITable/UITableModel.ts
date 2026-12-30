@@ -16,11 +16,14 @@ import {
   type IrisGridTableModel,
   type IrisGridThemeType,
   isIrisGridTableModelTemplate,
+  isIrisGridTreeTableModel,
+  isKeyedGridModel,
   type UIRow,
 } from '@deephaven/iris-grid';
 import { TableUtils } from '@deephaven/jsapi-utils';
+import Log from '@deephaven/log';
 import { type dh as DhType } from '@deephaven/jsapi-types';
-import { ensureArray } from '@deephaven/utils';
+import { EMPTY_ARRAY, ensureArray } from '@deephaven/utils';
 import type {
   ColorGradient,
   FormattingRule,
@@ -36,6 +39,15 @@ import JsTableProxy, { type UITableLayoutHints } from './JsTableProxy';
 import JsTreeTableProxy from './JsTreeTableProxy';
 import { resolveNamedScale } from './ColorScales';
 import { interpolateColor, normalizeValue } from '../utils/HeatmapUtils';
+import { createForwardingProxy } from '../utils/ProxyUtils';
+
+const log = Log.module('@deephaven/js-plugin-ui/UITableModel');
+
+/** Key columns set by `ui.table`, used instead of the table's own key columns. */
+export type UITableSelectionKeys = {
+  columns: readonly ColumnName[];
+  isUnique: boolean;
+};
 
 /**
  * Create a UITableModel.
@@ -325,16 +337,20 @@ class UITableModel extends IrisGridModel {
 
   private sortsReadOnly = false;
 
+  private selectionKeys: UITableSelectionKeys | null;
+
   constructor({
     dh,
     model,
     format,
     displayNameMap,
+    selectionKeys = null,
   }: {
     dh: typeof DhType;
     model: IrisGridModel;
     format: FormattingRule[];
     displayNameMap: Record<string, string>;
+    selectionKeys?: UITableSelectionKeys | null;
   }) {
     super(dh);
 
@@ -342,48 +358,17 @@ class UITableModel extends IrisGridModel {
     this.displayNameMap = displayNameMap;
 
     this.format = format;
+    this.selectionKeys = selectionKeys;
 
+    // Inner model methods run with the caller's `this`. When called on this
+    // model, IrisGridProxyModel keeps that `this`, so inner methods see the
+    // overrides here (e.g. `textForCell` calling the overridden
+    // `formatForCell`). When this class calls `this.model.fn()`, they run
+    // directly on the inner model.
     // eslint-disable-next-line no-constructor-return
-    return new Proxy(this, {
-      // We want to use any properties on the proxy model if defined
-      // If not, then proxy to the underlying model
-      get(target, prop, receiver) {
-        // Does this class have a getter for the prop
-        // Getter functions are on the prototype
-        const proxyHasGetter =
-          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), prop)
-            ?.get != null;
-
-        if (proxyHasGetter) {
-          return Reflect.get(target, prop, receiver);
-        }
-
-        // Does this class implement the property
-        const proxyHasProp = Object.prototype.hasOwnProperty.call(target, prop);
-
-        // Does the class implement a function for the property
-        const proxyHasFn = Object.prototype.hasOwnProperty.call(
-          Object.getPrototypeOf(target),
-          prop
-        );
-
-        const trueTarget = proxyHasProp || proxyHasFn ? target : target.model;
-
-        return Reflect.get(trueTarget, prop);
-      },
-      set(target, prop, value) {
-        const proxyHasSetter =
-          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), prop)
-            ?.set != null;
-
-        const proxyHasProp = Object.prototype.hasOwnProperty.call(target, prop);
-
-        if (proxyHasSetter || proxyHasProp) {
-          return Reflect.set(target, prop, value);
-        }
-
-        return Reflect.set(target.model, prop, value);
-      },
+    return createForwardingProxy(this, {
+      getInner: target => target.model,
+      basePrototype: IrisGridModel.prototype,
     });
   }
 
@@ -404,6 +389,92 @@ class UITableModel extends IrisGridModel {
 
   setColorMap(colorMap: Map<string, string>): void {
     this.colorMap = colorMap;
+  }
+
+  /**
+   * Set the `ui.table` key columns. Changing them does not change the table, so
+   * the model is updated in place rather than rebuilt.
+   * @param selectionKeys Key columns for keyed selection, or null to use the table's own
+   */
+  setSelectionKeys(selectionKeys: UITableSelectionKeys | null): void {
+    this.selectionKeys = selectionKeys;
+  }
+
+  private getMemoizedSelectionKeyColumnIndices = memoizeClear(
+    (
+      columns: readonly DhType.Column[],
+      keyColumns: readonly ColumnName[]
+    ): readonly ModelIndex[] | null => {
+      const indices = keyColumns.map(name =>
+        columns.findIndex(column => column.name === name)
+      );
+      return indices.includes(-1) ? null : indices;
+    },
+    { max: 1 }
+  );
+
+  // A key column missing from the original table is a mistake, such as a typo
+  // for a URI table. Missing only from the current columns is expected while a
+  // transform such as Select Distinct removes it, so it is not reported.
+  private warnMissingKeyColumns = memoizeClear(
+    (
+      originalColumns: readonly DhType.Column[],
+      keyColumns: readonly ColumnName[]
+    ): void => {
+      const missing = keyColumns.filter(
+        name => !originalColumns.some(column => column.name === name)
+      );
+      if (missing.length > 0) {
+        log.warn(
+          `Key columns not found in table, ignoring ui.table keys: ${missing.join(
+            ', '
+          )}`
+        );
+      }
+    },
+    { max: 1 }
+  );
+
+  /**
+   * Model indices of the `ui.table` key columns, or null when they do not apply.
+   * They do not apply to a rollup or tree, whose rows are aggregates, or when the
+   * user applies a transform such as Select Distinct that removes a key column.
+   * They apply again once the original columns return.
+   */
+  private get uiSelectionKeyColumnIndices(): readonly ModelIndex[] | null {
+    if (this.selectionKeys == null || isIrisGridTreeTableModel(this.model)) {
+      return null;
+    }
+    this.warnMissingKeyColumns(
+      this.model.originalColumns,
+      this.selectionKeys.columns
+    );
+    return this.getMemoizedSelectionKeyColumnIndices(
+      this.columns,
+      this.selectionKeys.columns
+    );
+  }
+
+  // Overrides the key columns read from the table's `keyColumns` attribute. The
+  // inner model's keyed methods run with `this` bound to this proxy, so they see
+  // these overrides too.
+  get selectionKeyColumnIndices(): readonly ModelIndex[] {
+    return (
+      this.uiSelectionKeyColumnIndices ??
+      (isKeyedGridModel(this.model)
+        ? this.model.selectionKeyColumnIndices
+        : EMPTY_ARRAY)
+    );
+  }
+
+  get hasUniqueSelectionKeys(): boolean {
+    if (
+      this.uiSelectionKeyColumnIndices != null &&
+      this.selectionKeys != null
+    ) {
+      return this.selectionKeys.isUnique;
+    }
+    return isKeyedGridModel(this.model) && this.model.hasUniqueSelectionKeys;
   }
 
   setQuickFiltersReadOnly(isReadOnly: boolean): void {

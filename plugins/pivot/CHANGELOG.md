@@ -3,6 +3,24 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## pivot-v0.6.0 - 2026-12-23
+
+#### Breaking Changes
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Features
+
+- DH-21744: Advanced filters on pivot columnBy sources ([#1462](https://github.com/deephaven/deephaven-plugins/pull/1462)) - (5343e21) - vbabich
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Bug Fixes
+
+- **(ag-grid)** drop plotly.js from the dependency tree ([#1420](https://github.com/deephaven/deephaven-plugins/pull/1420)) - (3dffc87) - mofojed
+
+- - -
+
+
 ## pivot-v0.5.0 - 2026-07-08
 
 #### Features

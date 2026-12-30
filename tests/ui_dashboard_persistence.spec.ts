@@ -190,6 +190,106 @@ async function expectActiveTableColumns(
   await closeTableSidebar(page);
 }
 
+type SavedEntry = [key: string, value: unknown];
+
+/**
+ * Gets the saved `ui.dashboard` layout entries from the workspace in local storage.
+ * @param page The page
+ * @returns The saved entries
+ */
+async function getSavedDashboardEntries(page: Page): Promise<SavedEntry[]> {
+  return page.evaluate(() => {
+    const entries: SavedEntry[] = [];
+    function collect(value: unknown): void {
+      if (Array.isArray(value)) {
+        if (
+          value.length === 2 &&
+          typeof value[0] === 'string' &&
+          value[0].endsWith('::NestedDashboardData')
+        ) {
+          entries.push(value as SavedEntry);
+          return;
+        }
+        value.forEach(collect);
+      } else if (value != null && typeof value === 'object') {
+        Object.values(value).forEach(collect);
+      }
+    }
+    collect(
+      JSON.parse(localStorage.getItem('deephaven.WorkspaceStorage') ?? '{}')
+    );
+    return entries;
+  });
+}
+
+type SavedDashboardLayout = { titles: string[]; stacks: number };
+
+/**
+ * Gets the panel titles and stack count of each saved `ui.dashboard` layout,
+ * including dashboards saved inside the panels of another dashboard.
+ * @param page The page
+ * @returns Each saved layout
+ */
+async function getSavedDashboardLayouts(
+  page: Page
+): Promise<SavedDashboardLayout[]> {
+  return page.evaluate(() => {
+    const layouts: SavedDashboardLayout[] = [];
+    function describe(value: unknown): SavedDashboardLayout {
+      if (Array.isArray(value)) {
+        return value.map(describe).reduce(
+          (a, b) => ({
+            titles: [...a.titles, ...b.titles],
+            stacks: a.stacks + b.stacks,
+          }),
+          { titles: [], stacks: 0 }
+        );
+      }
+      if (value == null || typeof value !== 'object') {
+        return { titles: [], stacks: 0 };
+      }
+      const { type, title, content } = value as {
+        type?: unknown;
+        title?: unknown;
+        content?: unknown;
+      };
+      const children = describe(content);
+      return {
+        titles:
+          typeof title === 'string'
+            ? [title, ...children.titles]
+            : children.titles,
+        stacks: children.stacks + (type === 'stack' ? 1 : 0),
+      };
+    }
+    function collect(value: unknown): void {
+      if (Array.isArray(value)) {
+        if (
+          typeof value[0] === 'string' &&
+          value[0].endsWith('::NestedDashboardData')
+        ) {
+          const state = (
+            value[1] as {
+              state?: { layoutConfig?: unknown; widgetData?: unknown };
+            }
+          )?.state;
+          layouts.push(describe(state?.layoutConfig));
+          // Dashboards inside this dashboard's panels are saved in its widget data
+          collect(state?.widgetData);
+          return;
+        }
+        value.forEach(collect);
+      } else if (value != null && typeof value === 'object') {
+        Object.values(value).forEach(collect);
+      }
+    }
+    collect(
+      JSON.parse(localStorage.getItem('deephaven.WorkspaceStorage') ?? '{}')
+    );
+    return layouts;
+  });
+}
+
 test.describe('Dashboard persistence', () => {
   // Input persistence: text fields and pickers should keep their values after a
   // refresh when the layout is persisted.
@@ -493,6 +593,215 @@ def ${changed}():
     await expect(restoredPanel.getByLabel('Shout')).toHaveValue('FOO');
     await expect(restoredPanel.getByLabel('Greeting')).toHaveValue('Goodbye');
     await expect(restoredPanel.getByLabel('Unchanged')).toHaveValue('Kept');
+  });
+
+  // A dashboard's saved layout is keyed by the path of components above it, so
+  // renaming one, e.g. in a redeploy, leaves the old layout behind. It's dropped once
+  // the widget is ready on a page load where no component claims it.
+  test('saved layout of a renamed dashboard component is dropped', async ({
+    page,
+    browser,
+  }) => {
+    await gotoPage(page, '');
+
+    // Unique names, since browsers run in parallel against the same server
+    const varName = generateVarName();
+    const oldKey = `__main__.${varName}_old/`;
+    const newKey = `__main__.${varName}_new/`;
+    const dashboardCode = (name: string) => `from deephaven import ui
+
+@ui.component
+def ${varName}_${name}():
+    return ui.dashboard(
+        ui.row(
+            ui.panel(ui.heading("Left"), title="Left"),
+            ui.panel(ui.heading("Right"), title="Right"),
+        )
+    )
+
+${varName} = ui.panel(${varName}_${name}(), title="${varName}")`;
+    const savedKeys = async () =>
+      (await getSavedDashboardEntries(page)).map(([key]) => key);
+    const savedOldEntry = async () =>
+      (await getSavedDashboardEntries(page)).find(([key]) =>
+        key.includes(oldKey)
+      );
+    const reloadAndWaitForDashboard = async (): Promise<Locator> => {
+      await page.reload();
+      await waitForLoad(page);
+      const restoredPanel = page
+        .locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE)
+        .first();
+      await expect(
+        restoredPanel.getByRole('heading', { name: 'Right' })
+      ).toBeVisible();
+      return restoredPanel;
+    };
+
+    await runInConsole(page, dashboardCode('old'));
+    await expect(
+      page
+        .locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE)
+        .first()
+        .getByRole('heading', { name: 'Right' })
+    ).toBeVisible();
+    await persistLayout(page);
+    await expect
+      .poll(savedKeys)
+      .toContainEqual(expect.stringContaining(oldKey));
+
+    await test.step('Rename the component from another session', async () => {
+      // Firefox occasionally pastes stale clipboard contents in a second context
+      await expect(async () => {
+        const otherContext = await browser.newContext();
+        try {
+          const otherPage = await otherContext.newPage();
+          await gotoPage(otherPage, page.url());
+          await runInConsole(otherPage, dashboardCode('new'));
+          await expect(
+            otherPage
+              .locator(SELECTORS.WIDGET_LOADER_ELEMENT_VISIBLE)
+              .first()
+              .getByRole('heading', { name: 'Right' })
+          ).toBeVisible();
+        } finally {
+          await otherContext.close();
+        }
+      }).toPass();
+    });
+
+    await test.step('Reload: the old layout is dropped', async () => {
+      const restoredPanel = await reloadAndWaitForDashboard();
+      await expect.poll(savedOldEntry).toBeUndefined();
+      expect(await savedKeys()).toContainEqual(expect.stringContaining(newKey));
+      await expect(restoredPanel.locator('.lm_tab')).toHaveCount(2);
+    });
+  });
+
+  // A dashboard hidden behind a state flag keeps its layout in memory, so it's
+  // restored when shown again on the same page load. Once a page load where it's
+  // hidden has saved, its layout is dropped, and it's shown with its default layout.
+  test('saved layout of a hidden dashboard is dropped after a page load', async ({
+    page,
+  }) => {
+    await gotoPage(page, '');
+
+    // Unique names, since browsers run in parallel against the same server
+    const varName = generateVarName();
+    await runInConsole(
+      page,
+      `from deephaven import ui
+
+def ${varName}_inner(name):
+    return ui.dashboard(
+        ui.stack(
+            ui.panel(ui.heading(f"{name} A"), title=f"{name} A"),
+            ui.panel(ui.heading(f"{name} B"), title=f"{name} B"),
+        )
+    )
+
+@ui.component
+def ${varName}_component():
+    show, set_show = ui.use_state(True)
+    return ui.dashboard(
+        ui.row(
+            ui.panel(
+                ui.button("Hide" if show else "Show", on_press=lambda: set_show(not show)),
+                title="Controls",
+            ),
+            ui.panel(${varName}_inner("Kept"), title="Kept"),
+            ui.panel(${varName}_inner("One") if show else ui.text("One hidden"), title="One"),
+        )
+    )
+
+${varName} = ui.panel(${varName}_component(), title="${varName}")`
+    );
+
+    // The dashboard inside One, not the outer one that holds it
+    const oneDashboard = page
+      .locator('.dh-nested-dashboard')
+      .filter({ has: page.locator('.lm_tab', { hasText: 'One A' }) })
+      .filter({ hasNot: page.locator('.lm_tab', { hasText: 'Controls' }) });
+    /** Stack count of the saved layout containing a panel, or undefined if it isn't saved */
+    const savedStacks = async (title: string) =>
+      (await getSavedDashboardLayouts(page)).find(layout =>
+        layout.titles.includes(title)
+      )?.stacks;
+    const isOneSaved = async () => (await savedStacks('One A')) != null;
+    const isKeptSaved = async () => (await savedStacks('Kept A')) != null;
+    // The saved value of the component's `show` state
+    const savedShow = async () =>
+      page.evaluate(name => {
+        const saved = localStorage.getItem('deephaven.WorkspaceStorage') ?? '';
+        const match = saved.match(
+          new RegExp(
+            `"children-__main__\\.${name}":\\{"state":\\{"0":(true|false)`
+          )
+        );
+        return match?.[1];
+      }, `${varName}_component`);
+    const toggle = async (name: 'Hide' | 'Show') => {
+      await page.getByRole('button', { name, exact: true }).click();
+      await expect(
+        page.getByRole('button', {
+          name: name === 'Hide' ? 'Show' : 'Hide',
+          exact: true,
+        })
+      ).toBeVisible();
+      await expect.poll(savedShow).toBe(name === 'Hide' ? 'false' : 'true');
+    };
+    const reloadHidden = async () => {
+      await page.reload();
+      await waitForLoad(page);
+      await expect(page.getByText('One hidden')).toBeVisible();
+    };
+
+    await expect(oneDashboard.locator('.lm_stack')).toHaveCount(1);
+    await persistLayout(page);
+
+    await test.step('Move a panel in One', async () => {
+      const box = await oneDashboard.boundingBox();
+      if (box == null) {
+        throw new Error('Could not get bounding box for the One dashboard');
+      }
+      await dragTabToTarget(
+        page,
+        oneDashboard.locator('.lm_tab', { hasText: 'One B' }),
+        {
+          x: box.x + box.width * 0.85,
+          y: box.y + box.height * 0.5,
+        }
+      );
+      await expect(oneDashboard.locator('.lm_stack')).toHaveCount(2);
+      // Layout changes are batched, so wait for the move to be saved before hiding One
+      await expect.poll(() => savedStacks('One A')).toBe(2);
+    });
+
+    await test.step('Hide, reload, then show: restored from memory', async () => {
+      await toggle('Hide');
+      // Still saved, since it was claimed earlier on this page load
+      expect(await isOneSaved()).toBe(true);
+      await reloadHidden();
+      await expect.poll(isOneSaved).toBe(false);
+
+      await toggle('Show');
+      await expect(oneDashboard.locator('.lm_stack')).toHaveCount(2);
+      await expect.poll(isOneSaved).toBe(true);
+    });
+
+    await test.step('Hide, reload twice, then show: default layout', async () => {
+      await toggle('Hide');
+      await reloadHidden();
+      // The next page load reads this save, so wait for the layout to be dropped from it
+      await expect.poll(isOneSaved).toBe(false);
+      expect(await isKeptSaved()).toBe(true);
+
+      await reloadHidden();
+      await toggle('Show');
+      await expect(oneDashboard.locator('.lm_stack')).toHaveCount(1);
+      await expect(oneDashboard.locator('.lm_tab')).toHaveCount(2);
+      expect(await isKeptSaved()).toBe(true);
+    });
   });
 
   // Panel count: the widget's saved state decides how many panels it renders

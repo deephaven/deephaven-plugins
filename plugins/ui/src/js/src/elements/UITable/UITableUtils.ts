@@ -7,13 +7,14 @@ import {
   AggregationOperation,
   type IrisGridModel,
   type IrisGridType,
+  KeyedSelection,
 } from '@deephaven/iris-grid';
 import {
-  type BoundedGridRange,
-  GridRange,
   isExpandableGridModel,
   type ModelIndex,
   type RangedSelection,
+  type Selection,
+  type VisibleIndex,
 } from '@deephaven/grid';
 import { assertNotNull } from '@deephaven/utils';
 import {
@@ -127,6 +128,10 @@ export type UITableProps = StyleProps & {
   hiddenColumns?: string[];
   columnGroups?: dh.ColumnGroup[];
   columnDisplayNames?: Record<ColumnName, string>;
+  /** Key columns for keyed selection, overriding the table's own key columns. */
+  keyColumns?: ColumnName[];
+  /** Whether each key in `keyColumns` identifies at most one row. */
+  uniqueKeys?: boolean;
   density?: 'compact' | 'regular' | 'spacious';
   contextMenu?: ResolvableUIContextItem | ResolvableUIContextItem[];
   contextHeaderMenu?: ResolvableUIContextItem | ResolvableUIContextItem[];
@@ -292,46 +297,72 @@ export function getRowDataMap(
   return dataMap;
 }
 
+/**
+ * Whether any cell in a row is selected.
+ * @param selection The grid selection
+ * @param row The visible row index
+ * @param columnCount The number of columns in the model
+ * @returns True if the row has at least one selected cell
+ */
+function hasSelectedCell(
+  selection: Selection,
+  row: VisibleIndex,
+  columnCount: number
+): boolean {
+  // Keyed selections are always full rows
+  if (selection instanceof KeyedSelection) {
+    return selection.isRowSelected(row);
+  }
+  // For Ranged selections, isRowSelected would miss partial selections and isCellSelected would require checking every column.
+  // Instead, check if any range spans the row.
+  // If a range includes a row, then at least one cell is selected in that row
+  const ranges = asRangedSelection(selection)?.toRanges();
+  if (ranges != null) {
+    return ranges.some(
+      ({ startRow, endRow }) =>
+        (startRow == null || startRow <= row) &&
+        (endRow == null || endRow >= row)
+    );
+  }
+  // Other selection types: check every column
+  for (let column = 0; column < columnCount; column += 1) {
+    if (selection.isCellSelected(column, row)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Get the data for the rows in the viewport that have at least one selected cell.
+ * Works for both ranged and keyed selections.
+ * @param selection The grid selection
+ * @param model The model the selection belongs to
+ * @param irisGrid The IrisGrid instance, used for the viewport
+ * @param columnNames Optional array of column names to include
+ * @returns Data maps for the selected rows in the viewport
+ */
 export function getSelectionDataMap(
-  ranges: readonly GridRange[],
+  selection: Selection,
   model: IrisGridModel,
   irisGrid: IrisGridType,
   columnNames?: string[]
 ): RowDataMap[] {
-  const dataMaps: RowDataMap[] = [];
-
-  const boundedSortedRanges = (
-    GridRange.boundedRanges(
-      GridRange.consolidate(ranges),
-      model.columnCount,
-      model.rowCount
-    ) as BoundedGridRange[]
-  ).sort((a, b) => a.startRow - b.startRow); // Ensure we're in ascending order by row
-
+  if (selection.isEmpty()) {
+    return [];
+  }
   const { metrics } = irisGrid.state;
   assertNotNull(metrics);
   const { top, bottomViewport } = metrics;
+  // bottomViewport extends past the last row when the table is shorter than the viewport
+  const bottom = Math.min(bottomViewport, model.rowCount - 1);
 
-  for (let i = 0; i < boundedSortedRanges.length; i += 1) {
-    const visibleRange = GridRange.intersection(
-      boundedSortedRanges[i],
-      GridRange.makeNormalized(null, top, null, bottomViewport)
-    ) as BoundedGridRange;
-
-    if (visibleRange == null) {
-      // eslint-disable-next-line no-continue
-      continue;
-    }
-
-    for (
-      let row = visibleRange.startRow;
-      row <= visibleRange.endRow;
-      row += 1
-    ) {
+  const dataMaps: RowDataMap[] = [];
+  for (let row = top; row <= bottom; row += 1) {
+    if (hasSelectedCell(selection, row, model.columnCount)) {
       const modelRow = irisGrid.getModelRow(row);
       if (modelRow != null) {
-        const rowDataMap = getRowDataMap(modelRow, model, columnNames);
-        dataMaps.push(rowDataMap);
+        dataMaps.push(getRowDataMap(modelRow, model, columnNames));
       }
     }
   }

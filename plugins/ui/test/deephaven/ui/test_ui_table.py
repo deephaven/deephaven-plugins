@@ -602,6 +602,41 @@ class UITableTestCase(BaseTestCase):
         self.expect_render(t, {"alwaysFetchColumns": ["X"]})
         self.assertIs(t.render()["onSelectionChange"].callback, on_change)
 
+    def test_with_keys(self):
+        import deephaven.ui as ui
+
+        props = ui.table(self.source, with_keys="X").render()
+
+        self.assertEqual(props["keyColumns"], ["X"])
+        self.assertEqual(props["uniqueKeys"], False)
+        self.assertIs(props["table"], self.source)
+        self.assertNotIn("withKeys", props)
+        self.assertNotIn("withUniqueKeys", props)
+
+        props = ui.table(self.source).render()
+        self.assertNotIn("keyColumns", props)
+        self.assertNotIn("uniqueKeys", props)
+
+    def test_with_unique_keys(self):
+        import deephaven.ui as ui
+
+        props = ui.table(self.source, with_unique_keys=["X", "Y"]).render()
+
+        self.assertEqual(props["keyColumns"], ["X", "Y"])
+        self.assertEqual(props["uniqueKeys"], True)
+
+    def test_with_keys_invalid(self):
+        import deephaven.ui as ui
+
+        with self.assertRaises(ValueError):
+            ui.table(self.source, with_keys=["X"], with_unique_keys=["X"])
+        with self.assertRaises(ValueError):
+            ui.table(self.source, with_keys=[])
+        with self.assertRaises(ValueError):
+            ui.table(self.source, with_unique_keys=["Missing"])
+        with self.assertRaises(ValueError):
+            ui.table(self.source.rollup(aggs=[], by=["X"]), with_keys=["X"])
+
     def test_press_callbacks_convert_long_and_instant_values(self):
         import deephaven.ui as ui
 
@@ -1101,70 +1136,22 @@ class UITableTestCase(BaseTestCase):
 
         self.assertIn("rollup", str(cm.exception))
 
-    def test_context_menu_data_not_resolved_at_construction(self):
-        from deephaven.ui.components.table import _ContextMenuData
+    def test_context_menu_action_data_is_dict(self):
+        import json
+        from deephaven.ui.components.table import _wrap_context_menu_item
 
-        resolver = Mock()
-        _ContextMenuData({"value": 1}, resolver)
+        # Documented as a dict, so user actions may type-check or serialize it.
+        captured: list = []
+        wrapped = _wrap_context_menu_item(
+            {"title": "Act", "action": captured.append}, self.source
+        )
 
-        resolver.assert_not_called()
+        wrapped["action"]({"value": 1, "selected_ranges": []})
+        data = captured[0]
 
-    def test_context_menu_data_resolves_once_and_caches(self):
-        from deephaven.ui.components.table import _ContextMenuData
-
-        resolver = Mock(return_value="resolved")
-        data = _ContextMenuData({"value": 1}, resolver)
-
-        self.assertEqual(data["selected_rows"], "resolved")
-        self.assertEqual(data["selected_rows"], "resolved")
-        self.assertEqual(data.get("selected_rows"), "resolved")
-
-        resolver.assert_called_once()
-
-    def test_context_menu_data_contains_does_not_resolve(self):
-        from deephaven.ui.components.table import _ContextMenuData
-
-        resolver = Mock(return_value="resolved")
-        data = _ContextMenuData({"value": 1}, resolver)
-
-        self.assertIn("selected_rows", data)
-        resolver.assert_not_called()
-
-        self.assertEqual(data.get("selected_rows"), "resolved")
-        resolver.assert_called_once()
-
-    def test_context_menu_data_keys_omit_selection_until_accessed(self):
-        from deephaven.ui.components.table import _ContextMenuData
-
-        resolver = Mock(return_value="resolved")
-        data = _ContextMenuData({"value": 1}, resolver)
-
-        # Documents the caveat: listing keys would force the resolution the
-        # class exists to avoid.
-        self.assertNotIn("selected_rows", list(data.keys()))
-
-        _ = data["selected_rows"]
-        self.assertIn("selected_rows", list(data.keys()))
-
-    def test_context_menu_data_pop_and_copy_resolve(self):
-        from deephaven.ui.components.table import _ContextMenuData
-
-        # A dict subclass bypasses __getitem__ for these, raising KeyError.
-        data = _ContextMenuData({"value": 1}, Mock(return_value="resolved"))
-        self.assertEqual(data.copy()["selected_rows"], "resolved")
-
-        data = _ContextMenuData({"value": 1}, Mock(return_value="resolved"))
-        self.assertEqual(data.pop("selected_rows"), "resolved")
-
-    def test_context_menu_data_merge_operator(self):
-        from deephaven.ui.components.table import _ContextMenuData
-
-        data = _ContextMenuData({"value": 1}, Mock(return_value="resolved"))
-
-        merged = data | {"extra": 2}
-
-        self.assertEqual(merged["value"], 1)
-        self.assertEqual(merged["extra"], 2)
+        self.assertIsInstance(data, dict)
+        # Serializing must not resolve selected_rows, which is not JSON serializable.
+        self.assertEqual(json.loads(json.dumps(data)), {"value": 1})
 
     def test_oversized_selection_ignored_by_callback(self):
         from deephaven import empty_table

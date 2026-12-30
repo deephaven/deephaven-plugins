@@ -3,6 +3,24 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## python-remote-file-source-v0.2.0 - 2026-12-23
+
+#### Breaking Changes
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Features
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Bug Fixes
+
+- **(ag-grid)** drop plotly.js from the dependency tree ([#1420](https://github.com/deephaven/deephaven-plugins/pull/1420)) - (3dffc87) - mofojed
+- npm audit critical vulnerabilities ([#1446](https://github.com/deephaven/deephaven-plugins/pull/1446)) - (2db9ecc) - mofojed
+
+- - -
+
+
 ## python-remote-file-source-v0.1.5 - 2026-07-06
 
 #### Tests

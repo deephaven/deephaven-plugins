@@ -4,6 +4,55 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## ui-v1.1.0 - 2026-12-30
+
+#### Features
+
+- DH-23701: Implement Keyed Selection for ui.table ([#1469](https://github.com/deephaven/deephaven-plugins/pull/1469)) - (eb5e866) - dgodinez-dh
+
+#### Performance Improvements
+
+- DH-24203: Cache proxy lookups in JsTableProxy and UITableModel ([#1470](https://github.com/deephaven/deephaven-plugins/pull/1470)) - (54be361) - mofojed
+
+- - -
+
+
+## ui-v1.0.0 - 2026-12-17
+
+#### Breaking Changes
+
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Features
+
+- DH-24423: Drop unclaimed persisted panel state when saving ([#1461](https://github.com/deephaven/deephaven-plugins/pull/1461)) - (27689f3) - dgodinez-dh
+- DH-24605: Externalize react/jsx-runtime in JS plugins ([#1458](https://github.com/deephaven/deephaven-plugins/pull/1458)) - (678365b) - mofojed
+
+#### Documentation
+
+- DH-24691: Clarify lazy behavior of selected_rows in ui.table docs ([#1468](https://github.com/deephaven/deephaven-plugins/pull/1468)) - (5dcf1d3) - dgodinez-dh
+
+- - -
+
+
+## ui-v0.45.0 - 2026-12-10
+
+#### Features
+
+- DH-24424: Pass dhId to PersistentStateProvider for relative keys ([#1457](https://github.com/deephaven/deephaven-plugins/pull/1457)) - (80b8d42) - dgodinez-dh
+
+#### Bug Fixes
+
+- DH-24691: ui.table context menu action data type should be dict ([#1466](https://github.com/deephaven/deephaven-plugins/pull/1466)) - (83e6014) - dgodinez-dh
+- DH-24614: Release tables built by deephaven.ui components when they unmount ([#1465](https://github.com/deephaven/deephaven-plugins/pull/1465)) - (798b48e) - mofojed
+
+#### Documentation
+
+- DOC-2424: dh.ui keys documentation ([#1460](https://github.com/deephaven/deephaven-plugins/pull/1460)) - (9a119cd) - vbabich
+
+- - -
+
+
 ## ui-v0.44.2 - 2026-12-02
 
 #### Bug Fixes

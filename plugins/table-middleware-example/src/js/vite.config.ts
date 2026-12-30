@@ -12,7 +12,14 @@ export default defineConfig(({ mode }) => ({
       formats: ['cjs'],
     },
     rollupOptions: {
-      external: ['react', 'react-dom', '@deephaven/log', '@deephaven/plugin'],
+      external: [
+        'react',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-dom',
+        '@deephaven/log',
+        '@deephaven/plugin',
+      ],
     },
   },
   define:

@@ -851,6 +851,7 @@ class IrisGridPivotModel<R extends UIPivotRow = UIPivotRow>
       columnOffset: snapshot.columns.offset,
       offset: snapshot.rows.offset,
       rows,
+      columns: this.columns,
       // Adjust for the totals row
       rowTotalCount: snapshot.rows.totalCount + 1,
       totalsRow,

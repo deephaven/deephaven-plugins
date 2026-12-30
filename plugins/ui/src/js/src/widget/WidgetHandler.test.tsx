@@ -53,6 +53,7 @@ function makeWidgetHandler({
   initialData = undefined,
   renderEmptyDocument = undefined,
   renderErrorDocument = undefined,
+  onStatusChange = undefined,
   pluginsValue = new Map(),
 }: Partial<WidgetHandlerProps> & {
   pluginsValue?: React.ProviderProps<PluginModuleMap | null>['value'];
@@ -66,6 +67,7 @@ function makeWidgetHandler({
         initialData={initialData}
         renderEmptyDocument={renderEmptyDocument}
         renderErrorDocument={renderErrorDocument}
+        onStatusChange={onStatusChange}
       />
     </PluginsContext.Provider>
   );
@@ -423,6 +425,37 @@ describe('renderErrorDocument', () => {
 
     return { listener, unmount };
   }
+
+  it('reports status changes', async () => {
+    // The empty document isn't renderable as children
+    mockDocumentHandler.mockImplementation(MockDocumentHandler);
+    const onStatusChange = jest.fn();
+    const { listener, unmount } = await setupReadyWidget({ onStatusChange });
+    expect(onStatusChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'loading' })
+    );
+
+    await act(async () => {
+      listener(makeWidgetEventDocumentPatched([]));
+    });
+    expect(onStatusChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'ready' })
+    );
+
+    await act(async () => {
+      listener(
+        makeWidgetEventDocumentError({
+          name: 'DocumentError',
+          message: 'Something went wrong',
+        })
+      );
+    });
+    expect(onStatusChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'error' })
+    );
+
+    unmount();
+  });
 
   it('renders the default WidgetErrorView on a document error', async () => {
     const { listener, unmount } = await setupReadyWidget();

@@ -1,5 +1,6 @@
 import unittest
 from typing import cast
+from unittest.mock import Mock
 
 from .BaseTest import BaseTestCase
 
@@ -14,6 +15,7 @@ from deephaven.ui._internal.utils import (
     is_primitive,
     is_iterable,
     iterable_shallow_equal,
+    LazyDict,
     remove_empty_keys,
     shallow_equal,
     to_camel_case,
@@ -661,6 +663,99 @@ class UtilsTest(BaseTestCase):
 
         self.assertTrue(shallow_equal(my_func, my_func))
         self.assertFalse(shallow_equal(my_func, my_func2))
+
+    def test_lazy_dict_resolves_once_on_access(self):
+        factory = Mock(return_value="resolved")
+        data = LazyDict({"value": 1}, {"lazy": factory})
+
+        self.assertIsInstance(data, dict)
+        self.assertIn("lazy", data)
+        factory.assert_not_called()
+
+        self.assertEqual(data["lazy"], "resolved")
+        self.assertEqual(data.get("lazy"), "resolved")
+        self.assertEqual(data.setdefault("lazy", "other"), "resolved")
+        factory.assert_called_once()
+        self.assertEqual(dict(data), {"value": 1, "lazy": "resolved"})
+
+    def test_lazy_dict_listing_does_not_resolve(self):
+        import json
+
+        factory = Mock(side_effect=AssertionError("lazy key resolved"))
+        data = LazyDict({"value": 1}, {"lazy": factory})
+
+        self.assertEqual(list(data.keys()), ["value"])
+        self.assertEqual(list(data.items()), [("value", 1)])
+        self.assertEqual(list(data.values()), [1])
+        self.assertEqual({**data}, {"value": 1})
+        self.assertEqual(dict(data), {"value": 1})
+        self.assertEqual(json.dumps(data), '{"value": 1}')
+        factory.assert_not_called()
+
+    def test_lazy_dict_copy_stays_lazy(self):
+        factory = Mock(return_value="resolved")
+        copied = LazyDict({"value": 1}, {"lazy": factory}).copy()
+
+        self.assertIsInstance(copied, LazyDict)
+        factory.assert_not_called()
+        self.assertEqual(copied["lazy"], "resolved")
+
+    def test_lazy_dict_copy_module_does_not_share_lazy_keys(self):
+        import copy
+
+        original = LazyDict({"value": 1}, {"lazy": Mock(return_value="resolved")})
+        copied = copy.copy(original)
+
+        self.assertEqual(copied["lazy"], "resolved")
+        # A shared factory would be consumed by the copy's read, so the original's
+        # read would raise KeyError instead of resolving on its own.
+        self.assertEqual(original["lazy"], "resolved")
+
+    def test_lazy_dict_pop_and_del_remove_lazy_key(self):
+        data = LazyDict({}, {"lazy": Mock(return_value="resolved")})
+        self.assertEqual(data.pop("lazy"), "resolved")
+        self.assertNotIn("lazy", data)
+        self.assertEqual(data.pop("lazy", "default"), "default")
+
+        factory = Mock()
+        data = LazyDict({}, {"lazy": factory})
+        del data["lazy"]
+        self.assertNotIn("lazy", data)
+        factory.assert_not_called()
+
+    def test_lazy_dict_clear_removes_lazy_keys(self):
+        factory = Mock()
+        data = LazyDict({"value": 1}, {"lazy": factory})
+
+        data.clear()
+
+        self.assertNotIn("lazy", data)
+        self.assertIsNone(data.get("lazy"))
+        self.assertEqual(data, {})
+        factory.assert_not_called()
+
+    def test_lazy_dict_failed_factory_stays_lazy(self):
+        reads = (
+            lambda d: d["lazy"],
+            lambda d: d.get("lazy"),
+            lambda d: d.pop("lazy"),
+        )
+        for read in reads:
+            factory = Mock(side_effect=[ValueError("too many rows"), "resolved"])
+            data = LazyDict({}, {"lazy": factory})
+
+            with self.assertRaisesRegex(ValueError, "too many rows"):
+                read(data)
+            self.assertIn("lazy", data)
+            self.assertEqual(read(data), "resolved")
+
+    def test_lazy_dict_missing_key(self):
+        data = LazyDict({"value": 1})
+
+        with self.assertRaises(KeyError):
+            data["missing"]
+        self.assertIsNone(data.get("missing"))
+        self.assertNotIn("missing", data)
 
 
 if __name__ == "__main__":
