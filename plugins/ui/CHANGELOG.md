@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file. See [conven
 
 - - -
 
+## ui-v1.1.0 - 2026-12-30
+
+#### Features
+
+- DH-23701: Implement Keyed Selection for ui.table ([#1469](https://github.com/deephaven/deephaven-plugins/pull/1469)) - (eb5e866) - dgodinez-dh
+
+#### Performance Improvements
+
+- DH-24203: Cache proxy lookups in JsTableProxy and UITableModel ([#1470](https://github.com/deephaven/deephaven-plugins/pull/1470)) - (54be361) - mofojed
+
+- - -
+
+
 ## ui-v1.0.0 - 2026-12-17
 
 #### Breaking Changes
