@@ -43,6 +43,7 @@ import {
 } from '../utils/AgGridPivotUtils';
 import { getTreeColumnDef, TREE_COLUMN_ID } from '../utils/AgGridRenderUtils';
 import {
+  getRanges,
   type RowRange,
   type ServerSideStore,
   type SnapshotTable,
@@ -68,6 +69,12 @@ const PIVOT_TOTALS_ROW_KEY = 'pivotTotals';
 
 /** Number of rows to load when AG Grid doesn't specify the end row */
 const DEFAULT_BLOCK_SIZE = 100;
+
+/**
+ * Subscribed rows of a store further apart than this are streamed with separate ranges, so a pinned row
+ * far from the rows in view doesn't subscribe every row in between
+ */
+export const MAX_SUBSCRIBED_RANGE_GAP = 100;
 
 /**
  * Get the row ID for row data loaded by a DeephavenServerSideDatasource.
@@ -104,6 +111,15 @@ function getStorePath(parentNode: IRowNode): RowPath {
     : (JSON.parse(parentNode.id) as RowPath);
 }
 
+/**
+ * Rows without a stable identity are keyed by position. The key includes the generation of the store, so
+ * a row of a store replaced after a sort or filter never shares an ID with a row of the new store. Keeping
+ * the ID would let AG Grid keep the selection on a different record, or apply a queued transaction to it.
+ */
+function toPositionalRowKey(generation: number, position: number): string {
+  return `${generation}:${position}`;
+}
+
 function toGroupRowKey(value: unknown): string {
   return value == null ? 'g:null' : `g:v:${String(value)}`;
 }
@@ -135,9 +151,13 @@ type StoreEntry = {
   /** AG Grid's route to the store */
   route: string[];
   stateKey: string;
+  /** Unique to this entry, so data from a store that was replaced is ignored */
+  generation: number;
   store: Promise<ServerSideStore>;
   /** The row count last passed to AG Grid for this store */
   rowCount?: number;
+  /** Updates of transactions queued with AG Grid that haven't run yet */
+  pendingUpdates: Set<SingleRowData[]>;
 };
 
 /**
@@ -174,6 +194,8 @@ export class DeephavenServerSideDatasource
 
   /** Column keys of the last pivot snapshot, to know when the pivot result columns need updating */
   private lastPivotColumnKeys: string[] = [];
+
+  private nextGeneration = 1;
 
   private isDestroyed = false;
 
@@ -233,7 +255,7 @@ export class DeephavenServerSideDatasource
         params.success({ rowData, rowCount });
         setTimeout(() => {
           // Rows kept through a refresh stay subscribed, but may have moved
-          this.updateSubscribedRange(storeKey);
+          this.updateSubscribedRanges(storeKey);
           this.closeOrphanedStores();
         }, 0);
       })
@@ -340,16 +362,22 @@ export class DeephavenServerSideDatasource
       this.closeStores(entry => isPathUnder(entry.path, path));
     }
 
-    log.debug('Creating store', path, stateKey);
+    const generation = this.nextGeneration;
+    this.nextGeneration += 1;
+    log.debug('Creating store', path, stateKey, generation);
     const listener: StoreListener = {
-      onData: (offset, rows) => this.handleStoreData(storeKey, offset, rows),
-      onSizeChanged: size => this.handleStoreSizeChanged(storeKey, size),
+      onData: (offset, rows) =>
+        this.handleStoreData(storeKey, generation, offset, rows),
+      onSizeChanged: size =>
+        this.handleStoreSizeChanged(storeKey, generation, size),
     };
     const entry: StoreEntry = {
       path,
       route,
       stateKey,
-      store: this.createStore(request, parentNode, path, listener),
+      generation,
+      store: this.createStore(request, parentNode, path, generation, listener),
+      pendingUpdates: new Set(),
     };
     this.stores.set(storeKey, entry);
     entry.store.catch(() => {
@@ -365,6 +393,10 @@ export class DeephavenServerSideDatasource
     this.stores.forEach((entry, storeKey) => {
       if (shouldClose(entry)) {
         this.stores.delete(storeKey);
+        // AG Grid finds the store of a queued transaction when the transaction runs, which would be the
+        // store replacing this one. Empty the queued updates so they don't apply to the new store.
+        entry.pendingUpdates.forEach(update => update.splice(0));
+        entry.pendingUpdates.clear();
         entry.store.then(store => store.close()).catch(() => undefined);
       }
     });
@@ -390,19 +422,21 @@ export class DeephavenServerSideDatasource
     request: IServerSideGetRowsRequest,
     parentNode: IRowNode,
     path: RowPath,
+    generation: number,
     listener: StoreListener
   ): Promise<ServerSideStore> {
     if (isPivotTable(this.table)) {
       return this.createPivotStore(this.table, request, listener);
     }
     if (isTreeTable(this.table)) {
-      return this.createTreeStore(this.table, request, listener);
+      return this.createTreeStore(this.table, request, generation, listener);
     }
     return this.createTableStore(
       this.table,
       request,
       parentNode,
       path,
+      generation,
       listener
     );
   }
@@ -412,6 +446,7 @@ export class DeephavenServerSideDatasource
     request: IServerSideGetRowsRequest,
     parentNode: IRowNode,
     path: RowPath,
+    generation: number,
     listener: StoreListener
   ): Promise<ServerSideStore> {
     const { dh, gridApi } = this;
@@ -495,7 +530,7 @@ export class DeephavenServerSideDatasource
         baseTable,
         ownedTables,
         (row, columns, position) =>
-          this.createPositionalRow(path, row, columns, position),
+          this.createPositionalRow(path, generation, row, columns, position),
         listener
       );
     } catch (e) {
@@ -507,6 +542,7 @@ export class DeephavenServerSideDatasource
   private createTreeStore(
     table: DhType.TreeTable,
     request: IServerSideGetRowsRequest,
+    generation: number,
     listener: StoreListener
   ): ServerSideStore {
     const { dh, gridApi } = this;
@@ -543,7 +579,13 @@ export class DeephavenServerSideDatasource
                 offset,
                 rowCount: table.size,
                 rows: rows.map((row, i) =>
-                  this.createPositionalRow([], row, columns, offset + i)
+                  this.createPositionalRow(
+                    [],
+                    generation,
+                    row,
+                    columns,
+                    offset + i
+                  )
                 ),
               });
             }
@@ -656,12 +698,13 @@ export class DeephavenServerSideDatasource
   // eslint-disable-next-line class-methods-use-this
   private createPositionalRow(
     path: RowPath,
+    generation: number,
     row: DhType.Row,
     columns: DhType.Column[],
     position: number
   ): SingleRowData {
     const data = extractViewportRow(row, columns);
-    data[ROW_ID_KEY] = toRowId(path, `${position}`);
+    data[ROW_ID_KEY] = toRowId(path, toPositionalRowKey(generation, position));
     data[ROW_POSITION_KEY] = position;
     return data;
   }
@@ -729,7 +772,7 @@ export class DeephavenServerSideDatasource
       ids.add(row.id);
       storeKeys.add(storeKey);
     });
-    storeKeys.forEach(storeKey => this.updateSubscribedRange(storeKey));
+    storeKeys.forEach(storeKey => this.updateSubscribedRanges(storeKey));
   }
 
   private handleUnsubscribeRows(rows: ViewRowRef[]): void {
@@ -743,7 +786,7 @@ export class DeephavenServerSideDatasource
       }
       storeKeys.add(storeKey);
     });
-    storeKeys.forEach(storeKey => this.updateSubscribedRange(storeKey));
+    storeKeys.forEach(storeKey => this.updateSubscribedRanges(storeKey));
   }
 
   /** Get the subscribed rows of a store, by position */
@@ -762,7 +805,7 @@ export class DeephavenServerSideDatasource
     return positions;
   }
 
-  private updateSubscribedRange(storeKey: string): void {
+  private updateSubscribedRanges(storeKey: string): void {
     const entry = this.stores.get(storeKey);
     if (entry == null) {
       return;
@@ -773,10 +816,8 @@ export class DeephavenServerSideDatasource
           return;
         }
         const positions = [...this.getSubscribedPositions(storeKey).keys()];
-        store.setSubscribedRange(
-          positions.length > 0
-            ? { first: Math.min(...positions), last: Math.max(...positions) }
-            : null
+        store.setSubscribedRanges(
+          getRanges(positions, MAX_SUBSCRIBED_RANGE_GAP)
         );
       })
       .catch(() => undefined);
@@ -788,12 +829,17 @@ export class DeephavenServerSideDatasource
    */
   private handleStoreData(
     storeKey: string,
+    generation: number,
     offset: number,
     rows: SingleRowData[]
   ): void {
     const { gridApi } = this;
     const entry = this.stores.get(storeKey);
-    if (gridApi == null || gridApi.isDestroyed() || entry == null) {
+    if (
+      gridApi == null ||
+      gridApi.isDestroyed() ||
+      entry?.generation !== generation
+    ) {
       return;
     }
     const subscribedPositions = this.getSubscribedPositions(storeKey);
@@ -811,16 +857,29 @@ export class DeephavenServerSideDatasource
       }
     });
     if (update.length > 0) {
-      gridApi.applyServerSideTransactionAsync({ route: entry.route, update });
+      const { pendingUpdates } = entry;
+      pendingUpdates.add(update);
+      gridApi.applyServerSideTransactionAsync(
+        { route: entry.route, update },
+        () => pendingUpdates.delete(update)
+      );
     }
     if (hasMoved) {
       this.queueRefresh(storeKey);
     }
   }
 
-  private handleStoreSizeChanged(storeKey: string, size: number): void {
+  private handleStoreSizeChanged(
+    storeKey: string,
+    generation: number,
+    size: number
+  ): void {
     const entry = this.stores.get(storeKey);
-    if (entry?.rowCount != null && entry.rowCount !== size) {
+    if (
+      entry?.generation === generation &&
+      entry.rowCount != null &&
+      entry.rowCount !== size
+    ) {
       log.debug2('Store size changed', entry.route, entry.rowCount, size);
       this.queueRefresh(storeKey);
     }

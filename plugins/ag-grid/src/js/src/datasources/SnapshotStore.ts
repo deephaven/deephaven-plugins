@@ -1,6 +1,7 @@
 import type { dh as DhType } from '@deephaven/jsapi-types';
 import {
   isSameRange,
+  isSameRanges,
   type RowFactory,
   type RowRange,
   type ServerSideStore,
@@ -11,12 +12,14 @@ import {
 
 /**
  * Store backed by a table that supports snapshots, such as a Table or a TotalsTable.
- * Blocks are loaded with snapshots, and the rows in view are streamed with a viewport subscription.
+ * Blocks are loaded with snapshots, and each range of rows in view is streamed with its own viewport
+ * subscription.
  */
 export class SnapshotStore implements ServerSideStore {
-  private subscription: DhType.TableViewportSubscription | null = null;
+  /** A subscription for each of the subscribed ranges */
+  private subscriptions: DhType.TableViewportSubscription[] = [];
 
-  private subscribedRange: RowRange | null = null;
+  private subscribedRanges: RowRange[] = [];
 
   private readonly removeSizeListener: () => void;
 
@@ -58,36 +61,47 @@ export class SnapshotStore implements ServerSideStore {
     return { rowData, rowCount: this.table.size };
   }
 
-  setSubscribedRange(range: RowRange | null): void {
-    if (this.isClosed || isSameRange(range, this.subscribedRange)) {
+  setSubscribedRanges(ranges: RowRange[]): void {
+    if (this.isClosed || isSameRanges(ranges, this.subscribedRanges)) {
       return;
     }
-    this.subscribedRange = range;
-    if (range == null) {
-      this.subscription?.close();
-      this.subscription = null;
-      return;
-    }
+    const oldRanges = this.subscribedRanges;
+    this.subscribedRanges = ranges;
+    this.subscriptions
+      .splice(ranges.length)
+      .forEach(subscription => subscription.close());
 
+    // Move the existing subscriptions rather than recreating them, so rows still in view keep streaming
     const { columns } = this.table;
-    if (this.subscription == null) {
-      this.subscription = this.table.createViewportSubscription({
-        rows: range,
-        columns,
-      });
-      this.subscription.addEventListener<DhType.ViewportData>(
-        this.dh.Table.EVENT_UPDATED,
-        event => {
-          const { offset, rows } = event.detail;
-          this.listener.onData(
-            offset,
-            rows.map((row, i) => this.createRow(row, columns, offset + i))
-          );
-        }
-      );
-    } else {
-      this.subscription.update({ rows: range, columns });
-    }
+    ranges.forEach((range, i) => {
+      const subscription = this.subscriptions[i];
+      if (subscription == null) {
+        this.subscriptions.push(this.createSubscription(range, columns));
+      } else if (!isSameRange(range, oldRanges[i])) {
+        subscription.update({ rows: range, columns });
+      }
+    });
+  }
+
+  private createSubscription(
+    range: RowRange,
+    columns: DhType.Column[]
+  ): DhType.TableViewportSubscription {
+    const subscription = this.table.createViewportSubscription({
+      rows: range,
+      columns,
+    });
+    subscription.addEventListener<DhType.ViewportData>(
+      this.dh.Table.EVENT_UPDATED,
+      event => {
+        const { offset, rows } = event.detail;
+        this.listener.onData(
+          offset,
+          rows.map((row, i) => this.createRow(row, columns, offset + i))
+        );
+      }
+    );
+    return subscription;
   }
 
   close(): void {
@@ -96,8 +110,8 @@ export class SnapshotStore implements ServerSideStore {
     }
     this.isClosed = true;
     this.removeSizeListener();
-    this.subscription?.close();
-    this.subscription = null;
+    this.subscriptions.forEach(subscription => subscription.close());
+    this.subscriptions = [];
     this.ownedTables.forEach(table => table.close());
   }
 }

@@ -300,7 +300,7 @@ describe('DeephavenServerSideDatasource', () => {
     expect(result.rowCount).toBe(3);
     expect(result.rowData[1]).toEqual({
       X: 2,
-      [ROW_ID_KEY]: '["1"]',
+      [ROW_ID_KEY]: '["1:1"]',
       [ROW_POSITION_KEY]: 1,
     });
   });
@@ -325,7 +325,7 @@ describe('DeephavenServerSideDatasource', () => {
     columnNames.forEach(name => {
       expect(rowData[0][name]).toBe(`${name} value`);
     });
-    expect(rowData[0][ROW_ID_KEY]).toBe('["0"]');
+    expect(rowData[0][ROW_ID_KEY]).toBe('["1:0"]');
     expect(rowData[0][ROW_POSITION_KEY]).toBe(0);
   });
 
@@ -418,7 +418,7 @@ describe('DeephavenServerSideDatasource', () => {
     );
 
     expect(table.copies[0].applyFilter).toHaveBeenCalledWith(['Sym=A']);
-    expect(rowData[0][ROW_ID_KEY]).toBe('["g:v:A","0"]');
+    expect(rowData[0][ROW_ID_KEY]).toBe('["g:v:A","1:0"]');
   });
 
   it('applies streamed rows in view with a transaction', async () => {
@@ -436,13 +436,16 @@ describe('DeephavenServerSideDatasource', () => {
 
     copy.sendViewportRows(0, [{ X: 10 }, { X: 20 }]);
 
-    expect(api.applyServerSideTransactionAsync).toHaveBeenCalledWith({
-      route: [],
-      update: [
-        { X: 10, [ROW_ID_KEY]: '["0"]', [ROW_POSITION_KEY]: 0 },
-        { X: 20, [ROW_ID_KEY]: '["1"]', [ROW_POSITION_KEY]: 1 },
-      ],
-    });
+    expect(api.applyServerSideTransactionAsync).toHaveBeenCalledWith(
+      {
+        route: [],
+        update: [
+          { X: 10, [ROW_ID_KEY]: '["1:0"]', [ROW_POSITION_KEY]: 0 },
+          { X: 20, [ROW_ID_KEY]: '["1:1"]', [ROW_POSITION_KEY]: 1 },
+        ],
+      },
+      expect.any(Function)
+    );
     expect(api.refreshServerSide).not.toHaveBeenCalled();
   });
 
@@ -546,6 +549,107 @@ describe('DeephavenServerSideDatasource', () => {
 
     expect(table.copies).toHaveLength(2);
     expect(table.copies[0].close).toHaveBeenCalled();
+  });
+
+  it('gives the rows of a recreated store new IDs, so selection does not move to other rows', async () => {
+    const table = createTable([{ X: 1 }, { X: 2 }], ['X']);
+    const datasource = new DeephavenServerSideDatasource(
+      dh,
+      table as unknown as DhType.Table
+    );
+    const first = await getRows(datasource, api, makeRequest());
+    const sorted = await getRows(
+      datasource,
+      api,
+      makeRequest({ sortModel: [{ colId: 'X', sort: 'desc' }] })
+    );
+
+    expect(first.rowData.map(row => row[ROW_ID_KEY])).toEqual([
+      '["1:0"]',
+      '["1:1"]',
+    ]);
+    expect(sorted.rowData.map(row => row[ROW_ID_KEY])).toEqual([
+      '["2:0"]',
+      '["2:1"]',
+    ]);
+  });
+
+  it('drops the queued updates and streamed rows of a replaced store', async () => {
+    const totals = createTable(
+      [
+        { Sym: 'A', X: 3 },
+        { Sym: 'B', X: 4 },
+      ],
+      ['Sym', 'X']
+    );
+    const table = createTable([], ['Sym', 'X'], { totals: () => totals });
+    const datasource = new DeephavenServerSideDatasource(
+      dh,
+      table as unknown as DhType.Table
+    );
+    await loadAndSubscribe(datasource, api, groupedRequest);
+    totals.sendViewportRows(0, [
+      { Sym: 'A', X: 30 },
+      { Sym: 'B', X: 40 },
+    ]);
+    const [[transaction]] = api.applyServerSideTransactionAsync.mock.calls;
+    expect(transaction.update).toHaveLength(2);
+
+    // The filter changes before AG Grid runs the queued transaction
+    await getRows(datasource, api, {
+      ...groupedRequest,
+      filterModel: { X: { filterType: 'number', type: 'equals', filter: 3 } },
+    });
+
+    // Group rows keep their IDs in the new store, so the old updates must not apply
+    expect(transaction.update).toEqual([]);
+
+    totals.sendViewportRows(0, [{ Sym: 'A', X: 300 }]);
+    expect(api.applyServerSideTransactionAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('streams rows far from the rows in view, such as a pinned row, with a separate range', async () => {
+    const rows = Array.from({ length: 300 }, (_, i) => ({ X: i }));
+    const table = createTable(rows, ['X']);
+    const datasource = new DeephavenServerSideDatasource(
+      dh,
+      table as unknown as DhType.Table
+    );
+    const { rowData } = await getRows(
+      datasource,
+      api,
+      makeRequest({ endRow: 300 })
+    );
+    rowData.forEach(data =>
+      api.nodes.set(data[ROW_ID_KEY] as string, { data })
+    );
+    const inView = [0, ...Array.from({ length: 10 }, (_, i) => 250 + i)];
+    datasource.viewSubscription.subscribeRows(
+      inView.map(
+        position =>
+          ({
+            id: rowData[position][ROW_ID_KEY],
+            parentKeys: [],
+            level: 0,
+            type: 'leaf',
+            data: rowData[position],
+          }) as ViewRow
+      ),
+      { api } as unknown as ViewSubscriptionParams
+    );
+    await new Promise(resolve => {
+      setTimeout(resolve, 0);
+    });
+
+    const [copy] = table.copies;
+    expect(
+      copy.createViewportSubscription.mock.calls.map(
+        ([options]) => options.rows
+      )
+    ).toEqual([
+      { first: 0, last: 0 },
+      { first: 250, last: 259 },
+    ]);
   });
 
   it('loads a pivot table as one flat store, with the totals row last', async () => {

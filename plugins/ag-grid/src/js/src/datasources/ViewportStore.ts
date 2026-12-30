@@ -17,6 +17,27 @@ const log = Log.module('@deephaven/js-plugin-ag-grid/ViewportStore');
  */
 export const MAX_COMBINED_VIEWPORT_SIZE = 1000;
 
+/**
+ * Get the single viewport to stream the given ranges with. A table with one viewport can't stream
+ * distant ranges, such as a pinned row far from the rows in view, so only the largest range is streamed
+ * when the ranges are too far apart.
+ * @param ranges Ranges in ascending order
+ * @returns The range to set the viewport to, or null if there are no ranges
+ */
+export function getViewportRange(ranges: RowRange[]): RowRange | null {
+  if (ranges.length === 0) {
+    return null;
+  }
+  const { first } = ranges[0];
+  const { last } = ranges[ranges.length - 1];
+  if (last - first + 1 <= MAX_COMBINED_VIEWPORT_SIZE) {
+    return { first, last };
+  }
+  return ranges.reduce((largest, range) =>
+    range.last - range.first > largest.last - largest.first ? range : largest
+  );
+}
+
 type PendingRequest = {
   startRow: number;
   endRow: number;
@@ -63,8 +84,8 @@ export class ViewportStore implements ServerSideStore {
     });
   }
 
-  setSubscribedRange(range: RowRange | null): void {
-    this.subscribedRange = range;
+  setSubscribedRanges(ranges: RowRange[]): void {
+    this.subscribedRange = getViewportRange(ranges);
     this.updateViewport();
   }
 

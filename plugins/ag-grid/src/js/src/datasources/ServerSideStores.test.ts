@@ -1,13 +1,17 @@
 import type { dh as DhType } from '@deephaven/jsapi-types';
 import { type SingleRowData } from '../utils/AgGridTableUtils';
 import {
+  getRanges,
   type SnapshotTable,
   type StoreListener,
   type ViewportTableAdapter,
   type ViewportUpdate,
 } from './ServerSideStore';
 import SnapshotStore from './SnapshotStore';
-import ViewportStore, { MAX_COMBINED_VIEWPORT_SIZE } from './ViewportStore';
+import ViewportStore, {
+  getViewportRange,
+  MAX_COMBINED_VIEWPORT_SIZE,
+} from './ViewportStore';
 
 const dh = {
   Table: { EVENT_UPDATED: 'updated', EVENT_SIZECHANGED: 'sizechanged' },
@@ -20,6 +24,36 @@ function createListener(): jest.Mocked<StoreListener> {
 function makeRows(offset: number, count: number): SingleRowData[] {
   return Array.from({ length: count }, (_, i) => ({ X: offset + i }));
 }
+
+describe('getRanges', () => {
+  it('splits positions into ranges at gaps larger than the max gap', () => {
+    expect(getRanges([], 2)).toEqual([]);
+    expect(getRanges([9, 0, 3, 4, 1], 2)).toEqual([
+      { first: 0, last: 4 },
+      { first: 9, last: 9 },
+    ]);
+    expect(getRanges([0, 3, 5], 2)).toEqual([{ first: 0, last: 5 }]);
+  });
+});
+
+describe('getViewportRange', () => {
+  it('covers nearby ranges, or only the largest range when they are far apart', () => {
+    expect(getViewportRange([])).toBeNull();
+    expect(
+      getViewportRange([
+        { first: 0, last: 0 },
+        { first: 50, last: 60 },
+      ])
+    ).toEqual({ first: 0, last: 60 });
+    const far = MAX_COMBINED_VIEWPORT_SIZE * 2;
+    expect(
+      getViewportRange([
+        { first: 0, last: 0 },
+        { first: far, last: far + 30 },
+      ])
+    ).toEqual({ first: far, last: far + 30 });
+  });
+});
 
 describe('ViewportStore', () => {
   let setViewport: jest.Mock;
@@ -114,7 +148,7 @@ describe('ViewportStore', () => {
 
   it('returns the viewport to the rows in view once blocks are loaded', async () => {
     const promise = store.getRows(0, 100);
-    store.setSubscribedRange({ first: 10, last: 40 });
+    store.setSubscribedRanges([{ first: 10, last: 40 }]);
     sendUpdate({ offset: 0, rows: makeRows(0, 100), rowCount: 500 });
     await promise;
     expect(setViewport).toHaveBeenLastCalledWith({ first: 10, last: 40 });
@@ -207,13 +241,13 @@ describe('SnapshotStore', () => {
     const listener = createListener();
     const store = new SnapshotStore(dh, snapshotTable, [], createRow, listener);
 
-    store.setSubscribedRange({ first: 10, last: 20 });
+    store.setSubscribedRanges([{ first: 10, last: 20 }]);
     expect(table.createViewportSubscription).toHaveBeenCalledWith({
       rows: { first: 10, last: 20 },
       columns: table.columns,
     });
 
-    store.setSubscribedRange({ first: 15, last: 25 });
+    store.setSubscribedRanges([{ first: 15, last: 25 }]);
     expect(subscription.update).toHaveBeenCalledWith({
       rows: { first: 15, last: 25 },
       columns: table.columns,
@@ -226,8 +260,53 @@ describe('SnapshotStore', () => {
       { X: 'a', position: 15 },
     ]);
 
-    store.setSubscribedRange(null);
+    store.setSubscribedRanges([]);
     expect(subscription.close).toHaveBeenCalled();
+  });
+
+  it('streams each subscribed range with its own subscription', () => {
+    const { table, snapshotTable } = createTable(1000);
+    const subscriptions: { update: jest.Mock; close: jest.Mock }[] = [];
+    table.createViewportSubscription.mockImplementation(() => {
+      const subscription = {
+        addEventListener: jest.fn(),
+        update: jest.fn(),
+        close: jest.fn(),
+      };
+      subscriptions.push(subscription);
+      return subscription;
+    });
+    const store = new SnapshotStore(
+      dh,
+      snapshotTable,
+      [],
+      createRow,
+      createListener()
+    );
+
+    store.setSubscribedRanges([
+      { first: 0, last: 0 },
+      { first: 500, last: 520 },
+    ]);
+    expect(subscriptions).toHaveLength(2);
+
+    store.setSubscribedRanges([
+      { first: 0, last: 0 },
+      { first: 510, last: 530 },
+    ]);
+    expect(subscriptions[0].update).not.toHaveBeenCalled();
+    expect(subscriptions[1].update).toHaveBeenCalledWith({
+      rows: { first: 510, last: 530 },
+      columns: table.columns,
+    });
+
+    store.setSubscribedRanges([{ first: 5, last: 25 }]);
+    expect(subscriptions[0].update).toHaveBeenCalledWith({
+      rows: { first: 5, last: 25 },
+      columns: table.columns,
+    });
+    expect(subscriptions[1].close).toHaveBeenCalled();
+    expect(subscriptions).toHaveLength(2);
   });
 
   it('reports size changes and closes the tables it owns', () => {

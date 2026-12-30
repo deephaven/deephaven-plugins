@@ -23,8 +23,11 @@ export interface ServerSideStore {
   /** Load the rows in [startRow, endRow) */
   getRows: (startRow: number, endRow: number) => Promise<StoreRows>;
 
-  /** Set the range of rows in view to stream updates for, or null to stop streaming */
-  setSubscribedRange: (range: RowRange | null) => void;
+  /**
+   * Set the ranges of rows in view to stream updates for, in ascending order.
+   * An empty array stops streaming.
+   */
+  setSubscribedRanges: (ranges: RowRange[]) => void;
 
   close: () => void;
 }
@@ -48,6 +51,33 @@ export type RowFactory = (
 
 export function isSameRange(a: RowRange | null, b: RowRange | null): boolean {
   return a?.first === b?.first && a?.last === b?.last;
+}
+
+export function isSameRanges(a: RowRange[], b: RowRange[]): boolean {
+  return (
+    a.length === b.length && a.every((range, i) => isSameRange(range, b[i]))
+  );
+}
+
+/**
+ * Get the ascending ranges covering the given positions.
+ * @param positions Positions to cover, in any order
+ * @param maxGap Positions with at most this many rows between them share a range
+ * @returns The ranges covering the positions
+ */
+export function getRanges(positions: number[], maxGap: number): RowRange[] {
+  const ranges: RowRange[] = [];
+  [...positions]
+    .sort((a, b) => a - b)
+    .forEach(position => {
+      const last = ranges[ranges.length - 1];
+      if (last != null && position - last.last - 1 <= maxGap) {
+        last.last = Math.max(last.last, position);
+      } else {
+        ranges.push({ first: position, last: position });
+      }
+    });
+  return ranges;
 }
 
 /** The data from one update of a single-viewport table */
