@@ -345,3 +345,82 @@ describe('CreatePivotPage reconcile — hasLiveColumn gating', () => {
     expect(cfg.ui?.rollupRowsOn).toBe(true);
   });
 });
+
+describe('CreatePivotPage — compact totals', () => {
+  it('turns on compact totals rows and sets their labels from the Aggregate options menu', async () => {
+    const { model, applySpy } = makeModel(
+      [col('dept', STRING), col('price', DOUBLE)],
+      makeUi({
+        globalOn: true,
+        aggregations: aggSettings([agg('Sum', ['price'])]),
+      })
+    );
+    renderPage(model, 'ready');
+    const user = userEvent.setup();
+    const lastApplied = (): PivotBuilderConfig | undefined =>
+      applySpy.mock.calls[applySpy.mock.calls.length - 1]?.[0];
+
+    await user.click(screen.getByRole('button', { name: 'Aggregate options' }));
+    expect(
+      screen.getByRole('menuitem', { name: 'Label totals with symbols' })
+    ).toHaveAttribute('aria-disabled', 'true');
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Compact totals rows' })
+    );
+    await waitFor(() =>
+      expect(lastApplied()?.ui?.aggregations).toEqual(
+        expect.objectContaining({ compactLayout: true })
+      )
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Aggregate options' }));
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Label totals with symbols' })
+    );
+    await waitFor(() =>
+      expect(lastApplied()?.ui?.aggregations).toEqual(
+        expect.objectContaining({ compactLayout: true, labelStyle: 'symbol' })
+      )
+    );
+    expect(lastApplied()?.pivot).toBeNull();
+    expect(lastApplied()?.rollup).toBeNull();
+  });
+
+  it.each([
+    ['rollup', { rollupRows: ['dept'] }],
+    ['pivot', { rollupRows: ['dept'], pivotColumns: ['region'] }],
+  ])(
+    'disables the totals options while a %s is configured',
+    async (_, overrides) => {
+      const { model } = makeModel(
+        [col('dept', STRING), col('region', STRING), col('price', DOUBLE)],
+        makeUi({
+          globalOn: true,
+          aggregations: {
+            ...aggSettings([agg('Sum', ['price'])]),
+            compactLayout: true,
+          },
+          ...overrides,
+        })
+      );
+      renderPage(model, 'ready');
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('button', { name: 'Aggregate options' })
+      );
+      [
+        'Move totals to top',
+        'Compact totals rows',
+        'Label totals with names',
+        'Label totals with symbols',
+        'Hide totals labels',
+      ].forEach(name =>
+        expect(screen.getByRole('menuitem', { name })).toHaveAttribute(
+          'aria-disabled',
+          'true'
+        )
+      );
+    }
+  );
+});

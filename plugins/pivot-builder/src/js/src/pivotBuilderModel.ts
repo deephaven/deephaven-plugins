@@ -509,6 +509,24 @@ export interface PivotConfig {
   aggregations: PivotAggregation[];
 }
 
+/** How aggregations are labelled in compact totals rows. */
+export type TotalsLabelStyle = 'full' | 'symbol' | 'none';
+
+/**
+ * `AggregationSettings` with the compact totals options.
+ * TODO: replace with `AggregationSettings` once `@deephaven/iris-grid`
+ * includes deephaven/web-client-ui#2898. Hosts without it ignore these fields.
+ */
+export type BuilderAggregationSettings = AggregationSettings & {
+  /**
+   * Show different aggregations in the same totals row where they're on
+   * different columns.
+   */
+  compactLayout?: boolean;
+  /** How aggregations are labelled in compact totals rows. */
+  labelStyle?: TotalsLabelStyle;
+};
+
 /**
  * Pure UI state of the four config cards. Persisted alongside the derived
  * model config so the sidebar restores switch positions AND card contents
@@ -533,7 +551,7 @@ export interface PivotBuilderUiState {
   includeConstituents: boolean;
   nonAggregatedInRollup: boolean;
   aggregatesOn: boolean;
-  aggregations: AggregationSettings;
+  aggregations: BuilderAggregationSettings;
   pivotColumnsOn: boolean;
   pivotColumns: string[];
   filterableOn: boolean;
