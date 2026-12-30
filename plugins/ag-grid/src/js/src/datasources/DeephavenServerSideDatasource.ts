@@ -28,6 +28,7 @@ import AgGridFilterUtils from '../utils/AgGridFilterUtils';
 import AgGridSortUtils from '../utils/AgGridSortUtils';
 import {
   extractViewportRow,
+  isLongWrapper,
   isPivotTable,
   isTreeTable,
   type SingleRowData,
@@ -115,6 +116,8 @@ function getStorePath(parentNode: IRowNode): RowPath {
  * Rows without a stable identity are keyed by position. The key includes the generation of the store, so
  * a row of a store replaced after a sort or filter never shares an ID with a row of the new store. Keeping
  * the ID would let AG Grid keep the selection on a different record, or apply a queued transaction to it.
+ * Within a store, rows added or removed above a row (or a tree node expanded or collapsed above it) still
+ * shift its record to another position, so a selection stays at its position, as documented in the README.
  */
 function toPositionalRowKey(generation: number, position: number): string {
   return `${generation}:${position}`;
@@ -136,13 +139,6 @@ function getColumnId(column: ColumnVO): string {
 
 function hasColumn(table: { columns: DhType.Column[] }, name: string): boolean {
   return table.columns.some(column => column.name === name);
-}
-
-function isLongWrapper(value: unknown): value is DhType.LongWrapper {
-  return (
-    value != null &&
-    typeof (value as DhType.LongWrapper).asNumber === 'function'
-  );
 }
 
 type StoreEntry = {

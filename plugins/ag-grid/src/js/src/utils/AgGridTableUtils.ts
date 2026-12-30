@@ -17,6 +17,14 @@ export type AgGridViewportRowData = { [rowIndex: number]: SingleRowData };
 
 export const TREE_NODE_KEY = Symbol('dhTreeNode');
 
+/** Whether a value returned by the Deephaven API is a LongWrapper, such as a long or a date-time */
+export function isLongWrapper(value: unknown): value is DhType.LongWrapper {
+  return (
+    value != null &&
+    typeof (value as DhType.LongWrapper).asNumber === 'function'
+  );
+}
+
 export type TreeNode = {
   hasChildren: boolean;
   isExpanded: boolean;
@@ -51,14 +59,18 @@ export function isTreeTable(table: AgGridTableType): table is DhType.TreeTable {
 
 /**
  * Returns whether the given data type is groupable using Deephaven.
+ * Expanding a group filters by its value, so only types whose values can be filtered by are groupable.
  * @param dataType The data type to check
  * @returns True if the data type is groupable, false otherwise
  */
 export function isRowGroupable(dataType: string): boolean {
-  return (
-    !TableUtils.isBigDecimalType(dataType) &&
-    !TableUtils.isBigIntegerType(dataType)
-  );
+  if (
+    TableUtils.isBigDecimalType(dataType) ||
+    TableUtils.isBigIntegerType(dataType)
+  ) {
+    return false;
+  }
+  return TableUtils.getNormalizedType(dataType) !== TableUtils.dataType.UNKNOWN;
 }
 
 /**

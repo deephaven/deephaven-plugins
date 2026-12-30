@@ -286,6 +286,20 @@ describe('getColumnDefs', () => {
       );
     });
 
+    it('only groups columns whose values can be filtered by', () => {
+      const table = createMockTable({
+        columns: [
+          createMockColumn({ name: 'Char', type: 'char' }),
+          createMockColumn({ name: 'Time', type: 'java.time.Instant' }),
+          createMockColumn({ name: 'Date', type: 'java.time.LocalDate' }),
+          createMockColumn({ name: 'Big', type: 'java.math.BigDecimal' }),
+        ],
+      });
+      expect(
+        getColumnDefs(table, {}, 'serverSide').map(c => c.enableRowGroup)
+      ).toEqual([true, true, false, false]);
+    });
+
     it('does not group tree table columns, as the server already grouped them', () => {
       const treeTable = createMockTreeTable({
         columns: [

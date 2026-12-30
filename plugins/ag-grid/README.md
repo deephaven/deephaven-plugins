@@ -70,6 +70,10 @@ To use the AG Grid [Viewport Row Model](https://www.ag-grid.com/javascript-data-
 ag_result = AgGrid(_result, row_model="viewport")
 ```
 
+#### Row Selection
+
+Ungrouped table rows and rollup or tree table rows have no stable key, so their row IDs are their position in the table. If rows are added or removed above a selected row, or a node above it is expanded or collapsed, the selection stays at the same position and now shows a different record. Group rows and pivot rows are keyed by their group values, so their selection follows the record.
+
 ### Advanced Filter
 
 The [Advanced Filter](https://www.ag-grid.com/javascript-data-grid/filter-advanced/) is supported with the Server-Side Row Model. It replaces the column filters, so it is not enabled by default. When embedding the grid with the `AgGridView` component from `@deephaven/js-plugin-ag-grid`, enable it with `agGridProps`:
@@ -99,3 +103,5 @@ import { AgGridView, getPivotRowsFilter } from '@deephaven/js-plugin-ag-grid';
   }}
 />;
 ```
+
+`getPivotRowsFilter` throws if a row source column has a type that can't be filtered by value, such as `LocalDate` or `LocalTime`.

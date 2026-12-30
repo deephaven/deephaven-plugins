@@ -7,8 +7,11 @@ import {
   type TreeNode,
 } from './AgGridTableUtils';
 
-/** Column ID of the column showing the tree of a tree or pivot table with the Server-Side Row Model */
-export const TREE_COLUMN_ID = 'dhTree';
+/**
+ * Column ID of the column showing the tree of a tree or pivot table with the Server-Side Row Model.
+ * Deephaven column names are Java identifiers, so the hyphen keeps it from colliding with a table column.
+ */
+export const TREE_COLUMN_ID = 'dh-tree';
 
 export function getAutoGroupColumnDef(
   datasource: ExpandableDatasource

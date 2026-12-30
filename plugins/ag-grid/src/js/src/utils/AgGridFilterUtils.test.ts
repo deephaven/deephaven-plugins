@@ -542,6 +542,102 @@ describe('AgGridFilterUtils', () => {
         })
       ).toThrow('not supported');
     });
+
+    describe('text conditions on a char column', () => {
+      type Condition = {
+        expr: string;
+        and: (other: Condition) => Condition;
+        or: (other: Condition) => Condition;
+        not: () => Condition;
+      };
+      const condition = (expr: string): Condition => ({
+        expr,
+        and: other => condition(`(${expr} && ${other.expr})`),
+        or: other => condition(`(${expr} || ${other.expr})`),
+        not: () => condition(`!${expr}`),
+      });
+      const charColumn = {
+        name: 'C',
+        type: 'char',
+        filter: () => ({
+          eq: (value: string) => condition(`C == ${value}`),
+          isNull: () => condition('isNull(C)'),
+        }),
+      };
+      const none = '(isNull(C) && !isNull(C))';
+
+      beforeEach(() => {
+        mockTable.findColumn.mockReturnValue(charColumn);
+        mockDh.FilterValue.ofString.mockImplementation(value => `'${value}'`);
+      });
+
+      it.each([
+        ['equals', 'a', false, "(C == 'a' || C == 'A')"],
+        ['equals', 'a', true, "C == 'a'"],
+        ['equals', '1', false, "C == '1'"],
+        ['equals', 'ab', false, none],
+        ['notEqual', 'a', true, "!C == 'a'"],
+        ['contains', 'A', true, "C == 'A'"],
+        ['contains', 'ab', true, none],
+        ['contains', '', true, '!isNull(C)'],
+        ['startsWith', 'x', true, "C == 'x'"],
+        ['endsWith', 'x', true, "C == 'x'"],
+        ['notContains', 'x', true, "(isNull(C) || !C == 'x')"],
+        ['blank', undefined, true, 'isNull(C)'],
+        ['notBlank', undefined, true, '!isNull(C)'],
+      ] as const)(
+        'filters %s %s (case sensitive %s) as a char comparison',
+        (type, filter, caseSensitive, expected) => {
+          mockGridApi.getColumnDef.mockReturnValue({
+            filterParams: { caseSensitive },
+          });
+          const [result] = parseAdvanced({
+            filterType: 'text',
+            colId: 'C',
+            type,
+            filter,
+          }) as unknown as Condition[];
+          expect(result.expr).toBe(expected);
+        }
+      );
+    });
+  });
+
+  describe('getGroupValueFilter', () => {
+    const mockEq = jest.fn().mockReturnValue('eq');
+    function getFilter(type: string, value: unknown): DhType.FilterCondition {
+      return AgGridFilterUtils.getGroupValueFilter(
+        mockDh as unknown as typeof DhType,
+        {
+          name: 'A',
+          type,
+          filter: () => ({ eq: mockEq }),
+        } as unknown as DhType.Column,
+        value
+      );
+    }
+
+    beforeEach(() => {
+      mockDh.FilterValue.ofString.mockImplementation(value => `'${value}'`);
+      mockDh.FilterValue.ofNumber.mockImplementation(value => value);
+    });
+
+    it('filters a char by its character, rather than its char code', () => {
+      expect(getFilter('char', 65)).toBe('eq');
+      expect(mockEq).toHaveBeenCalledWith("'A'");
+    });
+
+    it('filters a long or date-time by its LongWrapper', () => {
+      const value = { asNumber: () => 1 };
+      getFilter('java.time.Instant', value);
+      expect(mockEq).toHaveBeenCalledWith(value);
+    });
+
+    it('throws for values with no filter value, such as a LocalDate', () => {
+      expect(() =>
+        getFilter('java.time.LocalDate', { toString: () => '2024-01-02' })
+      ).toThrow('Cannot filter column A of type java.time.LocalDate');
+    });
   });
 
   describe('isAdvancedFilterModel', () => {

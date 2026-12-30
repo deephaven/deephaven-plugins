@@ -11,6 +11,7 @@ import {
   type TextFilterModel,
 } from 'ag-grid-community';
 import { TableUtils } from '@deephaven/jsapi-utils';
+import { isLongWrapper } from './AgGridTableUtils';
 
 // These are the currently supported filters, which are a subset of the inbuilt
 // AG Grid filters specified on the description for FilterModel
@@ -116,6 +117,7 @@ export class AgGridFilterUtils {
    * @param column Column to filter
    * @param value Value of the column, as returned by the Deephaven API
    * @returns The filter condition
+   * @throws If values of the column's type can't be filtered by, such as LocalDate and LocalTime
    */
   static getGroupValueFilter(
     dh: typeof DhType,
@@ -126,6 +128,14 @@ export class AgGridFilterUtils {
       return column.filter().isNull();
     }
     const filter = column.filter();
+    if (TableUtils.isCharType(column.type)) {
+      // The API returns chars as their char code, and the server only reads a one-character string as a char
+      return filter.eq(
+        dh.FilterValue.ofString(
+          typeof value === 'number' ? String.fromCharCode(value) : String(value)
+        )
+      );
+    }
     switch (typeof value) {
       case 'string':
         return filter.eq(dh.FilterValue.ofString(value));
@@ -134,8 +144,14 @@ export class AgGridFilterUtils {
       case 'number':
         return filter.eq(dh.FilterValue.ofNumber(value));
       default:
-        // Long and date values are wrapped in a LongWrapper
-        return filter.eq(dh.FilterValue.ofNumber(value as DhType.LongWrapper));
+        // Long and date-time values are wrapped in a LongWrapper. Other objects, such as LocalDate and
+        // LocalTime wrappers, have no filter value the server can compare them with.
+        if (!isLongWrapper(value)) {
+          throw new Error(
+            `Cannot filter column ${column.name} of type ${column.type} by value`
+          );
+        }
+        return filter.eq(dh.FilterValue.ofNumber(value));
     }
   }
 
@@ -243,13 +259,17 @@ export class AgGridFilterUtils {
   ): DhType.FilterCondition {
     switch (model.filterType) {
       case 'text':
-      case 'object':
-        return this.parseTextFilter(
-          dh,
-          column,
-          { filterType: 'text', type: model.type, filter: model.filter },
-          caseSensitive
-        );
+      case 'object': {
+        const textModel: TextFilterModel = {
+          filterType: 'text',
+          type: model.type,
+          filter: model.filter,
+        };
+        // Char columns have the text data type, but the server can't apply string filters to them
+        return TableUtils.isCharType(column.type)
+          ? this.parseCharTextFilter(dh, column, textModel, caseSensitive)
+          : this.parseTextFilter(dh, column, textModel, caseSensitive);
+      }
       case 'number':
         return this.parseNumberFilter(dh, column, {
           filterType: 'number',
@@ -419,6 +439,62 @@ export class AgGridFilterUtils {
         return column.filter().isTrue();
       case 'false':
         return column.filter().isFalse();
+      default:
+        throw new Error(`Unimplemented filter operation ${model.type}`);
+    }
+  }
+
+  /**
+   * Parse a text filter on a char column. A char is a single character, so a text predicate either
+   * compares the char with a single character, or matches every or no non-null char.
+   */
+  private static parseCharTextFilter(
+    dh: typeof DhType,
+    column: DhType.Column,
+    model: TextFilterModel,
+    caseSensitive = false
+  ): DhType.FilterCondition {
+    const filterText = model.filter ?? '';
+    const isNull = () => column.filter().isNull();
+    const matchesNone = () => isNull().and(isNull().not());
+    const eqChar = (): DhType.FilterCondition => {
+      if (filterText.length !== 1) {
+        return matchesNone();
+      }
+      const lower = filterText.toLowerCase();
+      const upper = filterText.toUpperCase();
+      if (
+        caseSensitive ||
+        lower === upper ||
+        lower.length !== 1 ||
+        upper.length !== 1
+      ) {
+        return column.filter().eq(dh.FilterValue.ofString(filterText));
+      }
+      return column
+        .filter()
+        .eq(dh.FilterValue.ofString(lower))
+        .or(column.filter().eq(dh.FilterValue.ofString(upper)));
+    };
+    // Every string contains, starts and ends with the empty string
+    const containsChar = () =>
+      filterText.length === 0 ? isNull().not() : eqChar();
+
+    switch (model.type) {
+      case 'equals':
+        return eqChar();
+      case 'notEqual':
+        return eqChar().not();
+      case 'contains':
+      case 'startsWith':
+      case 'endsWith':
+        return containsChar();
+      case 'notContains':
+        return isNull().or(containsChar().not());
+      case 'blank':
+        return isNull();
+      case 'notBlank':
+        return isNull().not();
       default:
         throw new Error(`Unimplemented filter operation ${model.type}`);
     }
